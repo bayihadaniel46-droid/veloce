@@ -1,0 +1,81 @@
+.piz-application-embed {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: min(980px, calc(100dvh - 190px));
+  min-height: 650px;
+  overflow: hidden;
+  border: 1px solid #dce4e2;
+  border-radius: 24px;
+  background: #f6f8f7;
+  box-shadow: 0 18px 48px #172b2a12;
+}
+
+.piz-application-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #f6f8f7;
+}
+
+.piz-application-loading,
+.piz-application-error {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: #1f302d;
+  background: #f6f8f7;
+  text-align: center;
+  font-family: inherit;
+}
+
+.piz-application-loading small,
+.piz-application-error span {
+  color: #687873;
+  font-size: 13px;
+}
+
+.piz-application-spinner {
+  width: 34px;
+  height: 34px;
+  border: 3px solid #d9e4e1;
+  border-top-color: #367e69;
+  border-radius: 50%;
+  animation: piz-app-spin .8s linear infinite;
+}
+
+.piz-application-error button {
+  min-height: 42px;
+  margin-top: 8px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: #263a35;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@keyframes piz-app-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 600px) {
+  .piz-application-embed {
+    height: calc(100dvh - 190px);
+    min-height: 560px;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piz-application-spinner { animation-duration: 2s; }
+}
