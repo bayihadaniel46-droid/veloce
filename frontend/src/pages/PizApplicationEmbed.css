@@ -4,11 +4,11 @@
   min-width: 0;
   height: min(980px, calc(100dvh - 190px));
   min-height: 650px;
-  overflow: hidden;
-  border: 1px solid #dce4e2;
-  border-radius: 24px;
-  background: #f6f8f7;
-  box-shadow: 0 18px 48px #172b2a12;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .piz-application-frame {
@@ -72,7 +72,6 @@
   .piz-application-embed {
     height: calc(100dvh - 190px);
     min-height: 560px;
-    border-radius: 18px;
   }
 }
 
