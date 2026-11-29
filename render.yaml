@@ -21,9 +21,13 @@ services:
       - key: TWELVE_DATA_API_KEY
         sync: false
       - key: PIZ_API_URL
-        value: https://piz-ledger.onrender.com
+        value: https://veloce-test.onrender.com
       - key: PIZ_SERVICE_KEY
         sync: false
+      - key: PIZ_LINK_SECRET
+        generateValue: true
+      - key: VELOCE_API_URL
+        value: https://veloce-test.onrender.com
       - key: MARKETPLACE_API_URL
         value: https://forgemarket.onrender.com
       - key: COMMUNITY_ADMIN_IDS

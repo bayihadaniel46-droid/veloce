@@ -12,6 +12,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "/api/wallet": { target: "http://localhost:4000", changeOrigin: false },
       "/api/forge-market": { target: "http://localhost:4000", changeOrigin: false },
     },
   },

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071019">
+  <meta name="description" content="Tableau de bord PIZ, le registre de points internes de l'écosystème Piston.">
+  <title>PIZ — Votre espace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=20261005-3">
+  <link rel="stylesheet" href="./finance.css?v=20261005-3">
+  <link rel="stylesheet" href="./account-auth.css?v=20261006-1">
+  <script src="./app.js?v=20261006-2" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="./" aria-label="Accueil PIZ">
+        <span class="brand-mark"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M22 4a18 18 0 1 0 17.4 22.6"/><path d="M15 29V15h8a5 5 0 0 1 0 10h-8m14-10h5l-5 6h5"/><circle cx="35" cy="9" r="3"/></svg></span>
+        <span><strong>PIZ</strong><small>PISTON NETWORK</small></span>
+      </a>
+      <div class="sidebar-label">ESPACE PERSONNEL</div>
+      <nav class="side-nav" aria-label="Navigation principale">
+        <a class="nav-link active" href="#dashboard"><span class="nav-icon">◈</span> Tableau de bord</a>
+        <a class="nav-link" href="#activity"><span class="nav-icon">↗</span> Activité</a>
+        <a class="nav-link" href="#about"><span class="nav-icon">◎</span> À propos de PIZ</a>
+      </nav>
+      <div class="sidebar-bottom"><span class="online-dot"></span> Registre opérationnel <span class="mono">v0.1</span></div>
+    </aside>
+
+    <main id="dashboard" class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb"><span>PISTON</span><i>/</i><strong>Portefeuille PIZ</strong></div>
+        <div class="top-actions"><span class="network-pill"><span class="online-dot"></span> RÉSEAU PIZ</span><button id="connectTop" class="connect-button">Créer un compte PIZ <span>↗</span></button><button id="disconnect" class="icon-button hidden" title="Déconnecter" aria-label="Déconnecter">⤴</button></div>
+      </header>
+
+      <section class="welcome-row">
+        <div><p class="eyebrow"><span class="eyebrow-line"></span> VOTRE ESPACE PIZ</p><h1>La valeur de votre<br><em>contribution.</em></h1><p class="welcome-copy">Un registre personnel de points internes, pensé pour l’écosystème Piston.</p></div>
+        <div class="protocol-card"><span class="protocol-symbol">✳</span><div><small>PROTOCOLE</small><strong>Interne · sécurisé</strong><span>Propulsé par Piston</span></div><span class="protocol-arrow">↗</span></div>
+      </section>
+
+      <section class="balance-card" aria-labelledby="balance-title">
+        <div class="balance-glow"></div><div class="balance-content">
+          <div class="balance-top"><div><div class="card-kicker"><span class="live-mark"></span> SOLDE DISPONIBLE</div><h2 id="balance-title"><span id="balanceValue">— — —</span><span class="currency">PIZ</span></h2><p id="balanceCaption" class="balance-caption">Connectez votre compte Veloce pour consulter votre solde.</p></div><div class="coin-orb" aria-hidden="true"><span>P</span><i></i></div></div>
+          <div class="balance-divider"></div>
+          <div class="balance-footer"><div><span class="muted-label">NATURE DU SOLDE</span><strong>Actifs numériques de ton compte PIZ</strong></div><div class="balance-actions"><button id="buyPizButton" class="action-button" type="button">＋ Acheter des PIZ</button><button id="exchangeButton" class="action-button outline" type="button">⇆ Échanger</button></div></div>
+        </div>
+      </section>
+
+      <section id="personalAccountId" class="personal-account-id hidden" aria-label="Identifiant personnel PIZ">
+        <span><small>VOTRE ID PERSONNEL PIZ</small><code id="personalIdValue"></code></span>
+        <button id="copyPersonalId" type="button" aria-label="Copier mon ID PIZ">Copier</button>
+      </section>
+
+      <section class="converter-card" aria-labelledby="converter-title">
+        <div><p class="eyebrow">TAUX DE CONVERSION</p><h2 id="converter-title">PIZ ↔ FCFA</h2><p>1 FCFA = 0,001 PIZ · 1 PIZ = 1 000 FCFA, avant commission.</p></div>
+        <div class="converter-control"><label for="conversionAmount">Montant en PIZ</label><div class="converter-input-row"><input id="conversionAmount" type="number" min="0" step="0.000001" value="1" inputmode="decimal"><button id="convertButton" type="button">Convertir</button></div></div>
+        <output id="conversionResult" for="conversionAmount">1 PIZ = 1 000 FCFA</output>
+        <div class="public-treasury-id"><span><small>ID PUBLIC DU TRÉSOR PIZ</small><code>000000000000000000000001</code></span><button id="copyTreasuryId" type="button">Copier l’ID</button></div>
+      </section>
+
+      <section id="transferPanel" class="transfer-panel hidden" aria-labelledby="transfer-title">
+        <div class="section-heading"><div><p class="eyebrow">TRANSFERTS PIZ</p><h2 id="transfer-title">Envoyer des PIZ à un membre</h2><p>La commission de 5 % est prélevée sur le montant envoyé; le destinataire reçoit le net affiché.</p></div></div>
+        <div class="transfer-search-row"><label for="transferSearch">ID personnel PIZ du destinataire</label><div><input id="transferSearch" type="search" maxlength="24" placeholder="Saisis les 24 caractères de son ID" autocomplete="off" spellcheck="false"><button id="transferFind" class="text-button" type="button">Rechercher</button></div></div>
+        <div id="transferResults" class="transfer-results hidden"><table><thead><tr><th>Destinataire trouvé</th><th>Action</th></tr></thead><tbody id="transferUserRows"></tbody></table></div>
+        <p class="transfer-selected-id">ID du compte qui recevra le transfert : <code id="transferSelectedId">Aucun destinataire choisi</code></p>
+        <div class="transfer-checkout"><label for="transferAmount">Montant débité de ton solde (PIZ)<input id="transferAmount" type="number" min="0.0001" step="0.000001" placeholder="Ex. 1,00"></label><p id="transferEstimate">Commission 5 % · reçu net : — PIZ</p><button id="transferSubmit" class="submit-button" type="button" disabled>Envoyer le transfert <span>→</span></button></div>
+        <p id="transferError" class="connect-error" role="alert"></p>
+      </section>
+
+      <div class="notice-bar"><span class="notice-icon">i</span><p><strong>Traitement sécurisé.</strong> L’achat de PIZ et les demandes de conversion auprès du Trésor sont vérifiés manuellement avant toute opération.</p><a href="#about">Comprendre PIZ <span>→</span></a></div>
+
+      <section class="metrics-grid" aria-label="Résumé du portefeuille">
+        <article class="metric-card"><div class="metric-heading"><span>CRÉDITS ENREGISTRÉS</span><span class="metric-icon green">↗</span></div><strong id="creditCount">—</strong><small>sur les mouvements récents</small></article>
+        <article class="metric-card"><div class="metric-heading"><span>MOUVEMENTS</span><span class="metric-icon blue">≋</span></div><strong id="movementCount">—</strong><small>50 derniers mouvements maximum</small></article>
+        <article class="metric-card"><div class="metric-heading"><span>STATUT DU COMPTE</span><span class="metric-icon gold">◇</span></div><strong id="accountStatus" class="status-value">En attente</strong><small id="accountCaption">Connexion Veloce requise</small></article>
+      </section>
+
+      <section id="activity" class="activity-panel">
+        <div class="section-heading"><div><p class="eyebrow">TRANSPARENCE</p><h2>Activité du registre</h2></div><span class="history-tag">DERNIÈRES OPÉRATIONS</span></div>
+        <div id="activityContent" class="activity-content"><div class="empty-icon">↗</div><h3>Votre activité apparaîtra ici</h3><p>Connectez votre compte Veloce pour consulter les mouvements PIZ associés à votre profil.</p><button id="connectInline" class="text-button">Connecter mon compte <span>→</span></button></div>
+      </section>
+
+      <section id="about" class="about-grid">
+        <article class="about-card"><div class="about-icon">◈</div><div><h3>Un registre transparent</h3><p>Chaque crédit ou mouvement est enregistré pour garder une trace claire de votre activité dans Piston.</p></div></article>
+        <article class="about-card"><div class="about-icon violet">⌘</div><div><h3>Un écosystème en construction</h3><p>Les récompenses pourront valoriser votre participation à Veloce et aux autres projets Piston.</p></div></article>
+      </section>
+
+      <footer class="footer"><span>© 2026 PIZ · PISTON NETWORK</span><span>Unité interne expérimentale <b>●</b></span></footer>
+    </main>
+  </div>
+
+  <dialog id="connectDialog" class="connect-dialog">
+    <form method="dialog" class="dialog-close-row"><button class="icon-button" aria-label="Fermer">×</button></form>
+    <div class="dialog-brand"><span class="brand-mark small-mark">P</span><span>CONNEXION SÉCURISÉE</span></div>
+    <h2 id="pizAuthTitle">Ouvre ton compte<br><em>PIZ.</em></h2>
+    <p id="pizAuthCopy" class="dialog-copy">Crée ton portefeuille central. Ton ID PIZ personnel sera généré dès l’inscription.</p>
+    <div class="piz-auth-tabs"><button type="button" data-piz-mode="register" class="active">Créer mon compte</button><button type="button" data-piz-mode="login">Se connecter</button></div>
+    <div id="pizUsernameField"><label for="pizUsername">IDENTIFIANT PUBLIC</label><input id="pizUsername" class="dialog-input" maxlength="30" autocomplete="username" placeholder="Ex. roi_du_nord"></div>
+    <label for="pizEmail">ADRESSE E-MAIL</label><input id="pizEmail" class="dialog-input" type="email" maxlength="254" autocomplete="email" placeholder="toi@exemple.com">
+    <label for="pizPassword">MOT DE PASSE · 12 CARACTÈRES MINIMUM</label><input id="pizPassword" class="dialog-input" type="password" maxlength="200" autocomplete="new-password" placeholder="Choisis un mot de passe solide">
+    <p class="privacy-note"><span>▣</span> Ton ID PIZ identifie ton portefeuille; il ne remplace pas ton mot de passe et ne donne pas, seul, le droit de dépenser tes actifs.</p>
+    <p id="connectError" class="connect-error" role="alert"></p>
+    <button id="connectSubmit" class="submit-button" type="button">Créer mon compte PIZ <span>→</span></button>
+  </dialog>
+  <dialog id="exchangeDialog" class="connect-dialog exchange-dialog">
+    <form method="dialog" class="dialog-close-row"><button class="icon-button" aria-label="Fermer">×</button></form>
+    <div class="dialog-brand"><span class="brand-mark small-mark">P</span><span>ÉCHANGE PIZ</span></div>
+    <h2>Avec qui<br><em>échanger ?</em></h2>
+    <p class="dialog-copy">Choisis un membre pour lui envoyer des PIZ, ou le trésor PIZ pour demander leur conversion en FCFA.</p>
+    <div class="exchange-options">
+      <button id="exchangeToUser" type="button"><span>↔</span><strong>Un utilisateur</strong><small>Envoi vers son compte PIZ · frais de 5 %</small></button>
+      <button id="exchangeToTreasury" type="button"><span>🏦</span><strong>Le trésor PIZ</strong><small>Demande de retrait en FCFA · frais de 2 %</small><small>ID public du trésor : <code>000000000000000000000001</code></small></button>
+    </div>
+    <p id="exchangeError" class="connect-error" role="alert"></p>
+  </dialog>
+  <dialog id="transactionDialog" class="connect-dialog transaction-dialog">
+    <form method="dialog" class="dialog-close-row"><button class="icon-button" aria-label="Fermer">×</button></form>
+    <div class="dialog-brand"><span class="brand-mark small-mark">P</span><span id="transactionKicker">OPÉRATION MTN</span></div>
+    <h2 id="transactionTitle">Dépôt <em>PIZ.</em></h2>
+    <p id="transactionCopy" class="dialog-copy"></p>
+    <div id="depositInstructions" class="mtn-recipient hidden"><small>NUMÉRO MTN MOMO PIZ</small><strong id="recipientNumber">Chargement…</strong><span id="recipientHelp">Après le transfert, renseigne la référence du reçu MTN.</span></div>
+    <label id="transactionAmountLabel" for="transactionAmount">MONTANT (XAF)</label>
+    <input id="transactionAmount" class="dialog-input" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Ex. 1 000">
+    <div id="depositFields" class="transaction-fields">
+      <label for="transactionReference">RÉFÉRENCE DE LA TRANSACTION MTN</label>
+      <input id="transactionReference" class="dialog-input" maxlength="80" placeholder="Référence affichée dans MoMo">
+      <small class="field-hint">Copie l’ID ou la référence visible sur le SMS de confirmation MTN ou le reçu de la transaction réussie. Ne mets ni ton numéro de téléphone ni un code inventé. Tu peux retrouver la référence dans l’historique MoMo.</small>
+      <label for="payerPhone">VOTRE NUMÉRO EXPÉDITEUR <span>(facultatif)</span></label>
+      <input id="payerPhone" class="dialog-input" type="tel" inputmode="tel" placeholder="6XXXXXXXX">
+      <label class="confirm-check"><input id="transferConfirmed" type="checkbox"> J’ai déjà effectué ce transfert et je confirme que les informations sont exactes.</label>
+    </div>
+    <p id="transactionEstimate" class="transaction-estimate" aria-live="polite"></p>
+    <div id="withdrawFields" class="transaction-fields hidden">
+      <label for="withdrawPhone">NUMÉRO MTN MOMO DE RÉCEPTION</label>
+      <input id="withdrawPhone" class="dialog-input" type="tel" inputmode="tel" placeholder="6XXXXXXXX ou +2376XXXXXXXX">
+      <p class="privacy-note">Le retrait restera en attente jusqu’à son traitement manuel. Le montant est réservé et n’est pas envoyé automatiquement.</p>
+    </div>
+    <p id="transactionError" class="connect-error" role="alert"></p>
+    <button id="transactionSubmit" class="submit-button" type="button">Envoyer la demande <span>→</span></button>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

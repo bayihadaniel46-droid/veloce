@@ -1,7 +1,7 @@
 import { useState } from "react";
 import "./PizApplicationEmbed.css";
 
-const PIZ_APP_URL = (import.meta.env.VITE_PIZ_APP_URL || "https://piz-ledger.onrender.com/").trim();
+const PIZ_APP_URL = "/piz-app/";
 
 function PizApplicationEmbed() {
   const [reloadKey, setReloadKey] = useState(0);

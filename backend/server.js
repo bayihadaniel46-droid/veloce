@@ -4,6 +4,8 @@ const dotenv = require("dotenv");
 const path = require("path");
 const { Readable } = require("stream");
 
+dotenv.config({ path: path.resolve(__dirname, ".env") });
+
 const connectDB =
   require("./config/db");
 
@@ -36,11 +38,14 @@ const adminRoutes = require("./routes/adminRoutes");
 const pistonConsoleRoutes = require("./routes/pistonConsoleRoutes");
 const { settleExpiredVotes } = require("./controllers/clanVoteController");
 const { ensureAllPizWallets } = require("./services/pizEconomy");
-
-dotenv.config({ path: path.resolve(__dirname, ".env") });
+const initializePizLedger = require("./piz/bootstrap");
+const pizWalletRoutes = require("./piz/routes/wallet");
 
 connectDB()
-  .then(() => ensureAllPizWallets())
+  .then(async () => {
+    await ensureAllPizWallets();
+    await initializePizLedger();
+  })
   .catch((error) => console.error("Initialisation des portefeuilles Piz impossible :", error.message));
 
 const app = express();
@@ -48,6 +53,7 @@ const app = express();
 app.use(cors());
 
 app.use(express.json({ limit: "3mb" }));
+app.use("/api/wallet", pizWalletRoutes);
 
 const marketApiOrigin = String(process.env.MARKETPLACE_API_URL || (process.env.NODE_ENV === "production" ? "https://forgemarket.onrender.com" : "http://localhost:4300")).replace(/\/+$/, "");
 const forgeMarketProxy = (upstreamPrefix, routePrefix) => async (req, res) => {
@@ -183,6 +189,8 @@ app.get("/health", (req, res) => {
 
 const frontendDist = path.resolve(__dirname, "../frontend/dist");
 const forgeMarketDist = path.join(frontendDist, "forge-market");
+const pizAppDist = path.join(frontendDist, "piz-app");
+app.use("/piz-app", express.static(pizAppDist, { fallthrough: true, index: "index.html", maxAge: "1h" }));
 app.use("/forge-market", express.static(forgeMarketDist, { fallthrough: true, index: "index.html", maxAge: "1h" }), (_req, res, next) => {
   return res.sendFile(path.join(forgeMarketDist, "index.html"), (error) => { if (error) next(error); });
 });
