@@ -34,7 +34,7 @@ function MobileNavigation({
   return (
     <div className="mobile-navigation">
       {open && (
-        <div className="mobile-navigation-actions" aria-label="Navigation">
+        <nav id="mobile-navigation-actions" className="mobile-navigation-actions" aria-label="Navigation rapide">
           {pages.map((page) => {
             const count = page.badge === "messages"
               ? unreadMessages
@@ -43,7 +43,6 @@ function MobileNavigation({
                 : 0;
             return (
               <div className="mobile-navigation-item" key={page.id}>
-                <span className="mobile-navigation-label">{page.label}</span>
                 <button
                   type="button"
                   className={`mobile-navigation-circle ${currentPage === page.id ? "is-active" : ""}`}
@@ -57,7 +56,6 @@ function MobileNavigation({
             );
           })}
           <div className="mobile-navigation-item">
-            <span className="mobile-navigation-label">Créer un post</span>
             <button
               type="button"
               className="mobile-navigation-circle mobile-navigation-create"
@@ -67,13 +65,14 @@ function MobileNavigation({
               <span aria-hidden="true">＋</span>
             </button>
           </div>
-        </div>
+        </nav>
       )}
       <button
         type="button"
         className={`mobile-navigation-toggle ${open ? "is-open" : ""}`}
         onClick={() => setOpen((value) => !value)}
         aria-label={open ? "Fermer la navigation" : "Ouvrir la navigation"}
+        aria-controls="mobile-navigation-actions"
         aria-expanded={open}
       >
         {open ? "×" : "☰"}
