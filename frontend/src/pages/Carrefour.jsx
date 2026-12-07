@@ -2,7 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/authContext";
 import { getCarrefour, publishAnonymousPost, publishStatus, revealCarrefourAuthor } from "../services/carrefourService";
 import { submitContentReport } from "../services/userService";
+import { createDebate, getDebates, joinDebate, toggleDebateReaction, updateDebateStatus } from "../services/debateService";
+import DebateRoom from "../components/DebateRoom";
 import "../carrefour.css";
+
+const debateStickers = ["🎙️", "🌟", "🌿", "🔥", "💬", "🎭", "🦋", "🚀", "🎧", "✨", "🌍", "🪷"];
+const localDateTimeValue = (minutesAhead = 15) => {
+  const date = new Date(Date.now() + minutesAhead * 60000);
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+};
 
 function Carrefour({ onBack }) {
   const { token, user } = useAuth();
@@ -18,6 +27,27 @@ function Carrefour({ onBack }) {
   const [notice, setNotice] = useState("");
   const [reportingId, setReportingId] = useState("");
   const [canRevealIdentity, setCanRevealIdentity] = useState(false);
+  const [debates, setDebates] = useState([]);
+  const [showDebateForm, setShowDebateForm] = useState(false);
+  const [activeDebate, setActiveDebate] = useState(null);
+  const [joiningDebateId, setJoiningDebateId] = useState("");
+  const [debateTheme, setDebateTheme] = useState("");
+  const [debateDescription, setDebateDescription] = useState("");
+  const [debateStartsAt, setDebateStartsAt] = useState(localDateTimeValue());
+  const [debateDuration, setDebateDuration] = useState("60");
+  const [debateFormat, setDebateFormat] = useState("video");
+  const [debateTranscription, setDebateTranscription] = useState(false);
+  const [debateSticker, setDebateSticker] = useState("🎙️");
+  const [debateNotice, setDebateNotice] = useState("");
+
+  const refreshDebates = useCallback(async () => {
+    try {
+      const result = await getDebates(token);
+      setDebates(result.debates || []);
+    } catch (requestError) {
+      setError(requestError.message || "Impossible de charger les débats.");
+    }
+  }, [token]);
 
   const refresh = useCallback(async () => {
     try {
@@ -34,6 +64,67 @@ function Carrefour({ onBack }) {
   }, [token]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refreshDebates();
+    const timer = window.setInterval(() => void refreshDebates(), 20000);
+    return () => window.clearInterval(timer);
+  }, [refreshDebates]);
+
+  const submitDebate = async (event) => {
+    event.preventDefault();
+    if (sending || debateTheme.trim().length < 4) return;
+    try {
+      setSending(true); setError(""); setDebateNotice("");
+      const result = await createDebate({ token, payload: {
+        theme: debateTheme, description: debateDescription,
+        startsAt: new Date(debateStartsAt).toISOString(),
+        durationMinutes: Number(debateDuration), format: debateFormat,
+        transcriptionEnabled: debateTranscription
+      } });
+      setDebates((current) => [result.debate, ...current.filter((item) => item.id !== result.debate.id)]);
+      setDebateTheme(""); setDebateDescription(""); setDebateStartsAt(localDateTimeValue());
+      setDebateDuration("60"); setDebateFormat("video"); setDebateTranscription(false);
+      setShowDebateForm(false);
+      setDebateNotice("Débat programmé et visible par tous les membres de Veloce.");
+    } catch (requestError) { setError(requestError.message); }
+    finally { setSending(false); }
+  };
+
+  const openDebate = async (debate) => {
+    try {
+      setJoiningDebateId(debate.id); setError(""); setDebateNotice("");
+      const allowTranscription = Boolean(debate.transcriptionEnabled && window.confirm("L’hôte a autorisé les sous-titres partagés. Si tu acceptes, le texte de ta voix pourra être enregistré dans le compte-rendu public du débat. Refuser les sous-titres ne t’empêche pas d’entrer."));
+      let currentDebate = debate;
+      if (debate.isHost && debate.status === "scheduled" && new Date(debate.startsAt).getTime() - Date.now() <= 15 * 60 * 1000) {
+        const started = await updateDebateStatus({ debateId: debate.id, action: "start", token });
+        currentDebate = started.debate;
+      }
+      const joined = await joinDebate({ debateId: debate.id, sticker: debateSticker, allowTranscription, token });
+      if (joined.debate.status !== "live") {
+        setDebateNotice(`Tu es inscrit au débat « ${debate.theme} ». La salle vidéo ouvrira à l’heure prévue.`);
+        await refreshDebates();
+        return;
+      }
+      setActiveDebate({ ...currentDebate, ...joined.debate, host: debate.host, allowTranscription: joined.attendee?.allowTranscription });
+      await refreshDebates();
+    } catch (requestError) { setError(requestError.message); }
+    finally { setJoiningDebateId(""); }
+  };
+
+  const reactToDebate = async (debate) => {
+    try {
+      const result = await toggleDebateReaction({ debateId: debate.id, token });
+      setDebates((current) => current.map((item) => item.id === debate.id ? { ...item, liked: result.liked, reactionCount: result.reactionCount } : item));
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const endDebate = async (debateId) => {
+    try {
+      await updateDebateStatus({ debateId, action: "end", token });
+      setActiveDebate(null);
+      await refreshDebates();
+    } catch (requestError) { setError(requestError.message); }
+  };
 
   const submitStatus = async (event) => {
     event.preventDefault();
@@ -99,6 +190,33 @@ function Carrefour({ onBack }) {
       <p>Les statuts restent signés. Les messages du Carrefour sont publiés sans nom.</p>
     </header>
 
+    <section className="debate-hub-section" aria-labelledby="debate-hub-title">
+      <header className="debate-hub-heading">
+        <div><span>RENDEZ-VOUS PUBLICS</span><h2 id="debate-hub-title">Les débats du Carrefour</h2><p>Choisis un thème, fixe l’heure et ouvre la discussion à toute la communauté.</p></div>
+        <button type="button" className="debate-create-button" onClick={() => setShowDebateForm((current) => !current)}>{showDebateForm ? "Fermer" : "＋ Programmer un débat"}</button>
+      </header>
+      <div className="debate-sticker-picker" aria-label="Choisir son avatar de débat"><span>Ton avatar pour les débats</span><div>{debateStickers.map((sticker) => <button key={sticker} type="button" className={debateSticker === sticker ? "selected" : ""} onClick={() => setDebateSticker(sticker)} aria-label={`Choisir l’avatar ${sticker}`}>{sticker}</button>)}</div></div>
+      {showDebateForm && <form className="debate-create-form" onSubmit={submitDebate}>
+        <label>Thème du débat<input value={debateTheme} onChange={(event) => setDebateTheme(event.target.value)} maxLength={140} minLength={4} required placeholder="Ex. L’avenir du journalisme indépendant" /></label>
+        <label>Présentation<textarea value={debateDescription} onChange={(event) => setDebateDescription(event.target.value)} maxLength={1000} rows={2} placeholder="Pourquoi ce débat compte et les points à aborder…" /></label>
+        <div className="debate-create-options"><label>Date et heure<input type="datetime-local" value={debateStartsAt} onChange={(event) => setDebateStartsAt(event.target.value)} required /></label>
+          <label>Durée<select value={debateDuration} onChange={(event) => setDebateDuration(event.target.value)}><option value="30">30 minutes</option><option value="60">1 heure</option><option value="90">1 h 30</option><option value="120">2 heures</option><option value="180">3 heures</option><option value="240">4 heures</option></select></label>
+          <label>Format<select value={debateFormat} onChange={(event) => setDebateFormat(event.target.value)}><option value="video">Audio et vidéo</option><option value="audio">Audio</option></select></label></div>
+        <label className="debate-transcript-option"><input type="checkbox" checked={debateTranscription} onChange={(event) => setDebateTranscription(event.target.checked)} /><span><strong>Autoriser les sous-titres partagés</strong><small>Chaque participant choisira ensuite de les activer. La salle n’est pas enregistrée.</small></span></label>
+        <div className="debate-create-footer"><span>Le débat sera public pour les membres de Veloce. La salle vidéo sera fournie par Jitsi.</span><button type="submit" disabled={sending || debateTheme.trim().length < 4}>{sending ? "Programmation…" : "Programmer le débat"}</button></div>
+      </form>}
+      {debateNotice && <p className="carrefour-notice" role="status">{debateNotice}</p>}
+      <div className="debate-event-list">
+        {debates.map((debate) => <article className={`debate-event-card ${debate.status === "live" ? "is-live" : ""}`} key={debate.id}>
+          <div className="debate-event-date"><strong>{new Date(debate.startsAt).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}</strong><span>{new Date(debate.startsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span></div>
+          <div className="debate-event-main"><div className="debate-event-tags"><span className={debate.status === "live" ? "live" : "scheduled"}>{debate.status === "live" ? "EN DIRECT" : "À VENIR"}</span><span>{debate.format === "video" ? "◉ AUDIO · VIDÉO" : "◖ AUDIO"}</span></div><h3>{debate.theme}</h3><p>{debate.description || "Discussion ouverte à toute la communauté."}</p><div className="debate-event-meta"><span>Animé par @{debate.host?.username || "membre Veloce"}</span><span>{debate.attendeeCount} présent{debate.attendeeCount === 1 ? "" : "s"}</span><span>{debate.durationMinutes} min</span></div></div>
+          <div className="debate-event-actions"><button type="button" className={debate.liked ? "debate-like-button liked" : "debate-like-button"} onClick={() => void reactToDebate(debate)} aria-label={debate.liked ? "Retirer le j’aime" : "Aimer ce débat"}>♥ <span>{debate.reactionCount || 0}</span></button><button type="button" className="debate-enter-button" disabled={joiningDebateId === debate.id} onClick={() => void openDebate(debate)}>{joiningDebateId === debate.id ? "Connexion…" : debate.status === "live" ? "Rejoindre" : debate.isHost && new Date(debate.startsAt).getTime() - Date.now() <= 15 * 60 * 1000 ? "Ouvrir le direct" : "M’inscrire"}</button></div>
+        </article>)}
+        {!debates.length && <div className="debate-empty-state"><span>◉</span><strong>La tribune est ouverte</strong><p>Programme le premier débat ou reviens voir les prochains rendez-vous de la communauté.</p></div>}
+      </div>
+      <p className="debate-public-note">Tous les membres peuvent rejoindre la salle, prendre la parole, réagir ou poser une question. Les participants apparaissent avec leur avatar ou leur sticker.</p>
+    </section>
+
     <section className="carrefour-status-section">
       <div className="carrefour-section-heading"><div><span>24 HEURES</span><h2>Statuts des utilisateurs</h2></div><small>Publication : 1 Piz</small></div>
       <form className="carrefour-composer carrefour-status-composer" onSubmit={submitStatus}>
@@ -147,6 +265,7 @@ function Carrefour({ onBack }) {
         })}
       </div>
     </section>
+    {activeDebate && <DebateRoom debate={activeDebate} attendee={{ sticker: debateSticker }} user={user} token={token} onClose={() => setActiveDebate(null)} onEnded={() => void endDebate(activeDebate.id)} />}
   </section>;
 }
 

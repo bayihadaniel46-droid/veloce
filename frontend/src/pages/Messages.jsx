@@ -1193,7 +1193,7 @@ function Messages({ initialUser = null, onInitialUserHandled, initialClanId = nu
               const temporaryAccess = (clan.temporaryMembers || []).find((entry) => String(entry.user?._id || entry.user) === accountId);
               const role = temporaryAccess ? "Accès temporaire" : String(clan.owner?._id || clan.owner) === accountId ? "Chef" : assignment === "subchief" ? "Sous-chef" : assignment === "secretary" ? "Secrétaire" : assignment === "envoy" ? "Envoyé spécial" : (clan.administrators || []).some((id) => String(id?._id || id) === accountId) ? "Administrateur" : (clan.moderators || []).some((id) => String(id?._id || id) === accountId) ? "Modérateur" : "Membre";
               return <button key={clan._id} type="button" className={`conversation-card clan-conversation-card ${selectedClan?._id === clan._id ? "conversation-active" : ""}`} onClick={() => openClan(clan)}>
-                <div className="clan-avatar">✉</div><div className="conversation-info"><strong>{clan.name}</strong><span>{clan.description || `${clan.memberCount} membres · Enveloppes privées`}</span><small className="clan-card-meta"><b>{role}</b><i />{temporaryAccess ? `Jusqu’au ${new Date(temporaryAccess.expiresAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : `${clan.memberCount || clan.members?.length || 1} membres`}</small></div>
+                <div className="clan-avatar">✉</div><div className="conversation-info"><strong>{clan.name}</strong><span>{clan.description || "Espace de discussion privé"}</span><small className="clan-card-meta"><b>{role}</b><i />{temporaryAccess ? `Jusqu’au ${new Date(temporaryAccess.expiresAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : `${Number(clan.memberCount || clan.members?.length || 1).toLocaleString("fr-FR")} membres`}</small></div>
               </button>;
             })}
             </details>
@@ -1820,6 +1820,8 @@ function ClanCreateDialog({ token, onClose, onCreated }) {
 }
 
 function ClanRoom({ clan, token, user, onBack, onClanUpdated }) {
+  const [memberSearch, setMemberSearch] = useState("");
+  const [membersOpen, setMembersOpen] = useState(false);
   const [envelopes, setEnvelopes] = useState([]);
   const [loadingClan, setLoadingClan] = useState(true);
   const [text, setText] = useState("");
@@ -1882,12 +1884,14 @@ function ClanRoom({ clan, token, user, onBack, onClanUpdated }) {
 
   const selectableMembers = replyTo ? (replyTo.replyTargets || []).map((target) => ({ ...target, id: target._id })) : members;
   const selectableIds = selectableMembers.map((member) => String(member.id || member._id));
+  const filteredSelectableMembers = selectableMembers.filter((member) => String(member.username || "").toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase()));
+  const visibleSelectableMembers = filteredSelectableMembers.slice(0, 24);
   const everyoneSelected = selectableIds.length > 0 && selectableIds.every((id) => recipientIds.includes(id));
   const toggleAllRecipients = () => setRecipientIds((current) => everyoneSelected ? current.filter((id) => !selectableIds.includes(id)) : [...new Set([...current.filter((id) => selectableIds.includes(id)), ...selectableIds])]);
   const toggleRecipient = (id) => setRecipientIds((current) => current.includes(String(id)) ? current.filter((value) => value !== String(id)) : [...current, String(id)]);
 
   return <div className={`clan-room ${darkMode ? "clan-room-dark" : ""}`}>
-    <header className="conversation-header clan-room-header"><button type="button" className="mobile-conversation-back" onClick={onBack} aria-label="Retour aux conversations">←</button><div className="clan-avatar">✉</div><div><strong>{clan.name}</strong><small>{clan.memberCount || clan.members?.length} membres · enveloppes privées</small></div><button className="clan-theme-toggle" type="button" onClick={() => setDarkMode((current) => !current)} aria-label={darkMode ? "Activer le mode clair" : "Activer le mode sombre"}>{darkMode ? "☀️" : "🌙"}</button><button className="clan-governance-open" type="button" onClick={() => setGovernanceOpen(true)}>⚖ Votes</button><button className="clan-hub-open" type="button" onClick={() => setClanHubOpen(true)}>✦ Gestion</button></header>
+    <header className="conversation-header clan-room-header"><button type="button" className="mobile-conversation-back" onClick={onBack} aria-label="Retour aux conversations">←</button><div className="clan-avatar">✉</div><div className="clan-room-title"><strong>{clan.name}</strong><small>Enveloppes privées · espace de coordination</small></div><button type="button" className="clan-member-count" onClick={() => setMembersOpen(true)} aria-label={`Voir les ${clan.memberCount || members.length} membres du clan`}><span>♙</span><strong>{Number(clan.memberCount || members.length || 1).toLocaleString("fr-FR")}</strong><small>membres</small></button><button className="clan-theme-toggle" type="button" onClick={() => setDarkMode((current) => !current)} aria-label={darkMode ? "Activer le mode clair" : "Activer le mode sombre"}>{darkMode ? "☀️" : "🌙"}</button><button className="clan-governance-open" type="button" onClick={() => setGovernanceOpen(true)}>⚖ Votes</button><button className="clan-hub-open" type="button" onClick={() => setClanHubOpen(true)}>✦ Gestion</button></header>
     <div className="clan-envelope-list" ref={envelopeListRef}>
       {loadingClan && <p className="messages-empty">Chargement des enveloppes…</p>}
       {!loadingClan && envelopes.length === 0 && <div className="clan-empty-state"><span>✉</span><strong>Un message privé au milieu du clan</strong><p>Écris à certains membres. Les autres ne verront qu’une enveloppe verrouillée.</p></div>}
@@ -1903,7 +1907,7 @@ function ClanRoom({ clan, token, user, onBack, onClanUpdated }) {
     {error && <p className="message-send-error" role="alert">{error}</p>}
     <form className="clan-composer" onSubmit={submit}>
       {replyTo && <div className="clan-replying"><span>Réponse à une enveloppe</span><button type="button" onClick={() => { setReplyTo(null); setRecipientIds([]); }}>Annuler</button></div>}
-      <div className="clan-recipient-picker"><div className="clan-recipient-heading"><strong>Destinataires</strong>{selectableMembers.length > 0 && <span>{recipientIds.filter((id) => selectableIds.includes(id)).length}/{selectableMembers.length} sélectionnés</span>}</div>{selectableMembers.length > 0 && <button type="button" className="clan-select-all" onClick={toggleAllRecipients}>{everyoneSelected ? "Tout désélectionner" : `Tout cocher · ${selectableMembers.length}`}</button>}<div className="clan-recipient-list">{selectableMembers.map((member) => { const id = String(member.id || member._id); return <label key={id}><input type="checkbox" checked={recipientIds.includes(id)} onChange={() => toggleRecipient(id)} />{member.avatar ? <img src={member.avatar} alt="" /> : <span className="clan-recipient-initial">{member.username?.charAt(0)?.toUpperCase() || "M"}</span>}<span>{member.username || "Membre"}</span></label>; })}{selectableMembers.length === 0 && <small>Ouvre une enveloppe pour pouvoir y répondre.</small>}</div></div>
+      <details className="clan-recipient-picker"><summary><span><strong>Choisir les destinataires</strong><small>{recipientIds.filter((id) => selectableIds.includes(id)).length} sélectionné{recipientIds.length === 1 ? "" : "s"} · {selectableMembers.length.toLocaleString("fr-FR")} membres</small></span><b>Afficher</b></summary>{selectableMembers.length > 0 ? <><div className="clan-recipient-controls"><input type="search" value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="Rechercher un membre" aria-label="Rechercher un membre du clan" /><button type="button" className="clan-select-all" onClick={toggleAllRecipients}>{everyoneSelected ? "Tout désélectionner" : `Tout cocher · ${selectableMembers.length.toLocaleString("fr-FR")}`}</button></div><div className="clan-recipient-list">{visibleSelectableMembers.map((member) => { const id = String(member.id || member._id); return <label key={id}><input type="checkbox" checked={recipientIds.includes(id)} onChange={() => toggleRecipient(id)} />{member.avatar ? <img src={member.avatar} alt="" /> : <span className="clan-recipient-initial">{member.username?.charAt(0)?.toUpperCase() || "M"}</span>}<span>{member.username || "Membre"}</span></label>; })}{filteredSelectableMembers.length > visibleSelectableMembers.length && <small>{visibleSelectableMembers.length} affichés sur {filteredSelectableMembers.length}. Affine la recherche pour trouver la suite.</small>}{filteredSelectableMembers.length === 0 && <small>Aucun membre ne correspond à cette recherche.</small>}</div></> : <small>Ouvre une enveloppe pour pouvoir y répondre.</small>}</details>
       <label className="clan-attach-button">＋ Photo ou fichier<input type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.txt,.zip" onChange={(event) => { const chosen = Array.from(event.target.files || []); if (chosen.length + files.length > 4 || chosen.some((file) => file.size > 8 * 1024 * 1024)) { setError("Maximum 4 fichiers, 8 Mo chacun."); return; } setFiles((current) => [...current, ...chosen]); event.target.value = ""; }} /></label>
       {files.length > 0 && <div className="message-file-chips">{files.map((file, index) => <button type="button" key={`${file.name}-${index}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}>📎 {file.name} ×</button>)}</div>}
       <textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={5000} placeholder="Écris un message à placer dans une enveloppe…" />
@@ -1911,7 +1915,22 @@ function ClanRoom({ clan, token, user, onBack, onClanUpdated }) {
     </form>
     {governanceOpen && <ClanGovernance clan={clan} token={token} user={user} darkMode={darkMode} onClanUpdated={onClanUpdated} onClose={() => setGovernanceOpen(false)} />}
     {clanHubOpen && <ClanManagementDialog clan={clan} token={token} user={user} onClanUpdated={onClanUpdated} onClose={() => setClanHubOpen(false)} />}
+    {membersOpen && <ClanMemberDirectory clan={clan} members={members} onClose={() => setMembersOpen(false)} />}
   </div>;
+}
+
+function ClanMemberDirectory({ clan, members, onClose }) {
+  const [query, setQuery] = useState("");
+  const normalized = query.trim().toLocaleLowerCase();
+  const filtered = members.filter((member) => String(member.username || "").toLocaleLowerCase().includes(normalized));
+  const shown = filtered.slice(0, 50);
+  return <div className="clan-hub-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="clan-hub-dialog clan-member-directory" role="dialog" aria-modal="true" aria-label={`Membres de ${clan.name}`}>
+    <header className="clan-hub-title"><div><span>COMMUNAUTÉ</span><h2>{clan.name}</h2><p>{Number(clan.memberCount || members.length || 1).toLocaleString("fr-FR")} membres · liste consultable sans encombrer la conversation</p></div><button type="button" onClick={onClose} aria-label="Fermer">×</button></header>
+    <label className="clan-directory-search">⌕<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un membre" autoFocus /></label>
+    <div className="clan-directory-list">{shown.map((member) => <article className="clan-directory-row" key={member._id || member.id}><span className="clan-directory-avatar">{member.avatar ? <img src={member.avatar} alt="" /> : String(member.username || "M").slice(0, 1).toUpperCase()}</span><strong>{member.username || "Membre"}</strong></article>)}{!shown.length && <p className="clan-hub-empty">Aucun membre trouvé.</p>}</div>
+    {filtered.length > shown.length && <small className="clan-directory-count">{shown.length} membres affichés sur {filtered.length}. Précise la recherche pour affiner.</small>}
+    <footer><button type="button" onClick={onClose}>Fermer</button></footer>
+  </section></div>;
 }
 
 function ClanGovernance({ clan, token, user, darkMode, onClose, onClanUpdated }) {
