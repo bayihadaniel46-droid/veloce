@@ -51,7 +51,11 @@
   animation: piz-app-spin .8s linear infinite;
 }
 
-.piz-application-error button {
+.piz-application-error button,
+.piz-create-wallet-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 42px;
   margin-top: 8px;
   padding: 0 18px;
@@ -62,6 +66,7 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
 }
 
 @keyframes piz-app-spin {

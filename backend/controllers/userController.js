@@ -386,11 +386,11 @@ const getPizSession = async (req, res) => {
   try {
     const user = await User.findById(req.user?.userId).select("_id activeSeconds pizAccountId");
     if (!user) return res.status(404).json({ message: "Compte Veloce introuvable." });
-    if (!user.pizAccountId) return res.status(409).json({ message: "Relie une fois ton compte PIZ pour activer la synchronisation automatique." });
+    const appUrl = String(process.env.PIZ_PUBLIC_URL || process.env.PIZ_API_URL || "").replace(/\/$/, "");
+    if (!user.pizAccountId) return res.status(409).json({ message: "Relie une fois ton compte PIZ pour activer la synchronisation automatique.", appUrl });
     const activity = await getPizActivity(user._id, Math.max(0, user.activeSeconds || 0));
     const synced = await syncLinkedPizWallet(user._id, { balanceUnits: activity.pizBalanceUnits, required: true });
     if (!synced?.pizSessionToken) return res.status(503).json({ message: "Le service PIZ n’a pas fourni de session temporaire." });
-    const appUrl = String(process.env.PIZ_PUBLIC_URL || process.env.PIZ_API_URL || "").replace(/\/$/, "");
     return res.json({
       token: synced.pizSessionToken,
       marketplaceToken: synced?.marketplaceToken || "",

@@ -27,7 +27,7 @@ function PizApplicationEmbed() {
           setLinkRequired(true);
           setFailed(false);
           setSessionToken("");
-          setAppUrl("");
+          setAppUrl(String(data.appUrl || "").replace(/\/$/, ""));
           return;
         }
         if (!response.ok || !data.token || !data.appUrl) throw new Error(data.message || "La session PIZ liée n’a pas pu être ouverte.");
@@ -60,7 +60,8 @@ function PizApplicationEmbed() {
   return <section className="piz-application-embed" aria-label="Application PIZ intégrée" aria-busy={!loaded}>
     {linkRequired ? <div className="piz-application-error" role="status">
       <strong>Relie d’abord ton portefeuille PIZ</strong>
-      <span>Cette liaison se fait une seule fois dans l’onglet Portefeuille. Ensuite, l’application PIZ et Veloce ouvrent le même compte automatiquement.</span>
+      <span>Tu n’as pas encore d’ID PIZ ? Crée ton compte PIZ ; son ID sera généré automatiquement. Ensuite, relie-le une seule fois dans Profil → Compte PIZ avec ton mot de passe PIZ.</span>
+      {appUrl && <a className="piz-create-wallet-link" href={`${appUrl}/?signup=1`} target="_blank" rel="noopener noreferrer">Créer mon compte PIZ</a>}
     </div> : null}
     {!linkRequired && !loaded && !failed && <div className="piz-application-loading" role="status">
       <span className="piz-application-spinner" aria-hidden="true" />
