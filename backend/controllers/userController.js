@@ -5,6 +5,7 @@ const Post = require("../models/Post");
 const crypto = require("crypto");
 const { getPizActivity, PIZ_REWARD_RATES, CLAN_CREATION_COST } = require("../services/pizEconomy");
 const { transferPiz } = require("../services/pizEconomy");
+const { syncLinkedPizWallet } = require("../services/pizAccountSync");
 
 
 /* ============================================================
@@ -285,7 +286,9 @@ const getUserStats = async (
       Follow.countDocuments({ follower: userId })
     ]);
     const activeSeconds = Math.max(0, user.activeSeconds || 0);
-    const { postsCount, likesCount, commentsCount, messagesCount, clansManagedCount, referralsCount, pizBalance } = activity;
+    const linkedWallet = await syncLinkedPizWallet(userId, { balanceUnits: activity.pizBalanceUnits });
+    const { postsCount, likesCount, commentsCount, messagesCount, clansManagedCount, referralsCount } = activity;
+    const pizBalance = linkedWallet?.balance ?? activity.pizBalance;
 
     res.json({
       postsCount,
@@ -319,7 +322,7 @@ const getUserStats = async (
 
 const recordActivityHeartbeat = async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select("lastActivityPing");
+    const user = await User.findById(req.user.userId).select("_id activeSeconds pizAccountId lastActivityPing");
     if (!user) return res.status(404).json({ message: "Utilisateur introuvable." });
     const now = new Date();
     const previous = user.lastActivityPing;
@@ -329,6 +332,11 @@ const recordActivityHeartbeat = async (req, res) => {
       ? { _id: user._id, lastActivityPing: previous }
       : { _id: user._id, lastActivityPing: { $exists: false } };
     await User.updateOne(filter, { $inc: { activeSeconds: credited }, $set: { lastActivityPing: now } });
+    if (user.pizAccountId) {
+      const updatedUser = await User.findById(user._id).select("activeSeconds");
+      const activity = await getPizActivity(user._id, Math.max(0, updatedUser?.activeSeconds || 0));
+      await syncLinkedPizWallet(user._id, { balanceUnits: activity.pizBalanceUnits });
+    }
     return res.json({ success: true });
   } catch (error) {
     console.error("Erreur suivi temps actif :", error);
@@ -341,8 +349,12 @@ const linkPizAccount = async (req, res) => {
     const pizUserId = String(req.body?.pizUserId || "").trim();
     const pizPassword = String(req.body?.pizPassword || "");
     if (!/^[a-f0-9]{24}$/i.test(pizUserId) || !pizPassword) return res.status(400).json({ message: "Saisis l’ID personnel et le mot de passe de ton compte PIZ." });
-    const user = await User.findById(req.user?.userId).select("_id username activeSeconds pizAccountId");
+    const user = await User.findById(req.user?.userId).select("_id username activeSeconds pizAccountId pizBalanceUnits");
     if (!user) return res.status(404).json({ message: "Compte Veloce introuvable." });
+    if (user.pizAccountId) {
+      if (String(user.pizAccountId) === pizUserId) return res.status(409).json({ message: "Ce compte PIZ est déjà relié. La synchronisation se fait automatiquement." });
+      return res.status(409).json({ message: "Un compte PIZ est déjà relié à ce profil. L’ID existant ne peut pas être remplacé ici." });
+    }
     const apiUrl = String(process.env.PIZ_API_URL || "").replace(/\/$/, "");
     if (!apiUrl || !process.env.PIZ_SERVICE_KEY) return res.status(503).json({ message: "La connexion au service PIZ n’est pas configurée." });
     const proofResponse = await fetch(`${apiUrl}/api/wallet/internal/veloce/link-account`, {
@@ -361,11 +373,34 @@ const linkPizAccount = async (req, res) => {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) return res.status(response.status).json({ message: result.message || "PIZ n’a pas accepté la synchronisation." });
     user.pizAccountId = pizUserId;
+    user.pizBalanceUnits = Number(result.availableBalanceUnits ?? result.balanceUnits);
     await user.save();
-    return res.json({ connected: true, pizUserId, synchronizedPiz: result.synchronizedPiz, balance: result.balance });
+    return res.json({ connected: true, pizUserId, synchronizedPiz: result.synchronizedPiz, balance: Number(user.pizBalanceUnits) / 1000000 });
   } catch (error) {
     console.error("Erreur liaison compte PIZ :", error.message);
     return res.status(500).json({ message: "Impossible de synchroniser les actifs avec PIZ." });
+  }
+};
+
+const getPizSession = async (req, res) => {
+  try {
+    const user = await User.findById(req.user?.userId).select("_id activeSeconds pizAccountId");
+    if (!user) return res.status(404).json({ message: "Compte Veloce introuvable." });
+    if (!user.pizAccountId) return res.status(409).json({ message: "Relie une fois ton compte PIZ pour activer la synchronisation automatique." });
+    const activity = await getPizActivity(user._id, Math.max(0, user.activeSeconds || 0));
+    const synced = await syncLinkedPizWallet(user._id, { balanceUnits: activity.pizBalanceUnits, required: true });
+    if (!synced?.pizSessionToken) return res.status(503).json({ message: "Le service PIZ n’a pas fourni de session temporaire." });
+    const appUrl = String(process.env.PIZ_PUBLIC_URL || process.env.PIZ_API_URL || "").replace(/\/$/, "");
+    return res.json({
+      token: synced.pizSessionToken,
+      marketplaceToken: synced?.marketplaceToken || "",
+      appUrl,
+      expiresIn: "15m",
+      pizUserId: String(user.pizAccountId)
+    });
+  } catch (error) {
+    console.error("Erreur session PIZ liée :", error.message);
+    return res.status(500).json({ message: "Impossible d’ouvrir la session PIZ liée." });
   }
 };
 
@@ -401,5 +436,6 @@ module.exports = {
   getUserStats,
   recordActivityHeartbeat,
   getPublicUserProfile,
-  linkPizAccount
+  linkPizAccount,
+  getPizSession
 };

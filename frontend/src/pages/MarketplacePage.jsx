@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/authContext";
+import { API_BASE_URL } from "../config";
 import marketTheme from "./forge-market-integrated.css?inline";
 import "./MarketplacePage.css";
 
@@ -12,9 +14,37 @@ function scopeMarketCss(css) {
 }
 
 function MarketplacePage({ onBack }) {
+  const { token } = useAuth();
   const mountRef = useRef(null);
+  const marketRootRef = useRef(null);
+  const marketInitializedRef = useRef(false);
+  const pizSessionTokenRef = useRef("");
   const [reloadToken, setReloadToken] = useState(0);
   const [loadError, setLoadError] = useState("");
+  const [pizSessionToken, setPizSessionToken] = useState("");
+  pizSessionTokenRef.current = pizSessionToken;
+
+  useEffect(() => {
+    let active = true;
+    setPizSessionToken("");
+    if (!token) return () => { active = false; };
+    const refreshSession = () => fetch(`${API_BASE_URL}/users/piz-session`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(async (response) => ({ response, data: await response.json().catch(() => ({})) }))
+      .then(({ response, data }) => {
+        if (!active) return;
+        if (response.ok && data.marketplaceToken) setPizSessionToken(data.marketplaceToken);
+        else if (response.status !== 409) console.warn("La liaison PIZ automatique de Marketplace n’est pas disponible :", data.message);
+      })
+      .catch((error) => { if (active) console.warn("Session PIZ Marketplace indisponible :", error.message); });
+    void refreshSession();
+    const timer = window.setInterval(refreshSession, 10 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [token]);
+
+  useEffect(() => {
+    if (!marketInitializedRef.current) return;
+    window.dispatchEvent(new CustomEvent("veloce-piz-session", { detail: { token: pizSessionToken } }));
+  }, [pizSessionToken]);
 
   useEffect(() => {
     let active = true;
@@ -22,6 +52,7 @@ function MarketplacePage({ onBack }) {
     const mount = async () => {
       try {
         marketRoot = mountRef.current.shadowRoot || mountRef.current.attachShadow({ mode: "open" });
+        marketRootRef.current = marketRoot;
         marketRoot.innerHTML = '<style>:host{display:block}.market-inline-loading{min-height:180px;display:grid;place-items:center;color:#718090;font:12px system-ui}</style><p class="market-inline-loading">Préparation de la vitrine…</p>';
         const response = await fetch("/forge-market/", { credentials: "same-origin" });
         if (!response.ok) throw new Error("La vitrine est momentanément indisponible.");
@@ -55,14 +86,22 @@ function MarketplacePage({ onBack }) {
         marketRoot.append(surface);
 
         const { initForgeMarket } = await import("./forgeMarketApp.js");
-        if (active) await initForgeMarket(marketRoot, { search: window.location.search });
+        if (active) {
+          await initForgeMarket(marketRoot, { search: window.location.search, pizSessionToken: pizSessionTokenRef.current });
+          marketInitializedRef.current = true;
+        }
       } catch (error) {
         if (active) setLoadError(error.message || "Impossible d’ouvrir ForgeMarket.");
       }
     };
 
     void mount();
-    return () => { active = false; marketRoot?.replaceChildren(); };
+    return () => {
+      active = false;
+      marketInitializedRef.current = false;
+      marketRootRef.current = null;
+      marketRoot?.replaceChildren();
+    };
   }, [reloadToken]);
 
   return <section className="marketplace-page">

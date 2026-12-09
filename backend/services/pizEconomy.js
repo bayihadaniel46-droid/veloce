@@ -6,6 +6,7 @@ const Message = require("../models/Message");
 const Clan = require("../models/Clan");
 const PizTransaction = require("../models/PizTransaction");
 const PizReserve = require("../models/PizReserve");
+const { syncLinkedPizWallet } = require("./pizAccountSync");
 
 // Small participation rewards remain active. Wallet amounts use millionths so
 // the 50/50 distributions can settle exactly, including the 2.5-PIZ fee.
@@ -107,6 +108,19 @@ const getPizActivity = async (userId, activeSeconds) => {
   };
 };
 
+const syncLinkedPizBalance = async (userId, required = false) => {
+  try {
+    const user = await User.findById(userId).select("_id activeSeconds pizAccountId");
+    if (!user?.pizAccountId) return null;
+    const activity = await getPizActivity(user._id, Math.max(0, user.activeSeconds || 0));
+    return await syncLinkedPizWallet(user._id, { balanceUnits: activity.pizBalanceUnits, required });
+  } catch (error) {
+    if (required) throw error;
+    console.error("Synchronisation automatique du solde PIZ différée :", error.message);
+    return null;
+  }
+};
+
 const transferPiz = async ({
   fromUserId,
   toUserId = null,
@@ -122,6 +136,8 @@ const transferPiz = async ({
   if (amountUnits <= 0) throw new Error("Le montant Piz doit être supérieur à zéro.");
   if (!fromUserId) throw new Error("Compte débiteur manquant.");
   if (toUserId && String(fromUserId) === String(toUserId)) throw new Error("Le compte ne peut pas se verser des Piz à lui-même.");
+  await syncLinkedPizBalance(fromUserId, true);
+  if (toUserId) await syncLinkedPizBalance(toUserId, true);
   if (toUserId) await ensurePizWallet(toUserId);
   await ensurePizWallet(fromUserId);
   const platformUnits = platformShare == null
@@ -186,6 +202,7 @@ const transferPiz = async ({
     }
     transaction.status = "completed";
     await transaction.save();
+    void Promise.all([syncLinkedPizBalance(fromUserId), toUserId ? syncLinkedPizBalance(toUserId) : null]);
     return transaction;
   } catch (error) {
     await User.updateOne({ _id: fromUserId }, { $inc: { pizBalanceUnits: amountUnits } });
@@ -200,6 +217,7 @@ const transferPiz = async ({
 const payFromReserve = async ({ toUserId, amountUnits, type, description, metadata = {}, operationId, reserveKey = "platform-admin" }) => {
   const units = Math.max(0, Math.floor(Number(amountUnits) || 0));
   if (!toUserId || units <= 0) return null;
+  await syncLinkedPizBalance(toUserId, true);
   await ensurePizWallet(toUserId);
   let transaction = null;
   if (operationId) {
@@ -239,6 +257,7 @@ const payFromReserve = async ({ toUserId, amountUnits, type, description, metada
     await User.updateOne({ _id: toUserId }, { $inc: { pizBalanceUnits: units } });
     transaction.status = "completed";
     await transaction.save();
+    void syncLinkedPizBalance(toUserId);
     return transaction;
   } catch (error) {
     await PizReserve.updateOne({ key: reserveKey }, { $inc: { balanceUnits: units } });
@@ -300,6 +319,7 @@ const beginClanTransaction = async ({ operationId, type, amountUnits, fromUser =
 const transferPizToClan = async ({ fromUserId, clanId, amount, type, description, metadata = {}, operationId }) => {
   const amountUnits = toUnits(amount);
   if (!fromUserId || !clanId || amountUnits <= 0) throw new Error("Débiteur, clan ou montant Piz invalide.");
+  await syncLinkedPizBalance(fromUserId, true);
   await ensurePizWallet(fromUserId);
   const { transaction, alreadyCompleted } = await beginClanTransaction({ operationId, type, amountUnits, fromUser: fromUserId, toClan: clanId, description, metadata });
   if (alreadyCompleted) return transaction;
@@ -320,6 +340,7 @@ const transferPizToClan = async ({ fromUserId, clanId, amount, type, description
     credited = true;
     transaction.status = "completed";
     await transaction.save();
+    void syncLinkedPizBalance(fromUserId);
     return transaction;
   } catch (error) {
     await User.updateOne({ _id: fromUserId }, { $inc: { pizBalanceUnits: amountUnits } });
@@ -336,6 +357,7 @@ const transferPizToClan = async ({ fromUserId, clanId, amount, type, description
 const transferPizFromClan = async ({ clanId, toUserId, amount, type, description, metadata = {}, operationId }) => {
   const amountUnits = toUnits(amount);
   if (!clanId || !toUserId || amountUnits <= 0) throw new Error("Clan, bénéficiaire ou montant Piz invalide.");
+  await syncLinkedPizBalance(toUserId, true);
   await ensurePizWallet(toUserId);
   const { transaction, alreadyCompleted } = await beginClanTransaction({ operationId, type, amountUnits, toUser: toUserId, fromClan: clanId, description, metadata });
   if (alreadyCompleted) return transaction;
@@ -356,6 +378,7 @@ const transferPizFromClan = async ({ clanId, toUserId, amount, type, description
     credited = true;
     transaction.status = "completed";
     await transaction.save();
+    void syncLinkedPizBalance(toUserId);
     return transaction;
   } catch (error) {
     if (credited) await User.updateOne({ _id: toUserId }, { $inc: { pizBalanceUnits: -amountUnits } });

@@ -353,3 +353,9 @@ else if (marketplaceReturnUrl) {
   setPizAuthMode("login"); openDialog();
   connectError.textContent = "Connecte-toi à ton compte PIZ pour continuer la liaison.";
 } else { openDialog(); }
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent || event.origin !== window.location.origin) return;
+  if (event.data?.type !== "VELOCE_PIZ_SESSION" || typeof event.data.token !== "string") return;
+  loadWallet(event.data.token);
+});

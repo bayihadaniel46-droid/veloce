@@ -342,6 +342,27 @@ router.post("/internal/marketplace/link-account", marketplaceAuth, async (req, r
   }
 });
 
+router.post("/internal/marketplace/resolve-session", marketplaceAuth, async (req, res) => {
+  try {
+    const token = String(req.body?.token || "");
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    if (payload.scope !== "piz-marketplace-link" || payload.sessionSource !== "veloce" ||
+        !mongoose.isValidObjectId(payload.userId) || !mongoose.isValidObjectId(payload.veloceUserId)) {
+      return res.status(401).json({ message: "La session Veloce ne contient pas de liaison PIZ valide." });
+    }
+    const [account, user] = await Promise.all([
+      WalletAccount.exists({ userId: payload.userId, veloceUserId: payload.veloceUserId }),
+      PizUser.findOne({ _id: payload.userId, status: "active" }).select("username")
+    ]);
+    if (!account || !user) return res.status(403).json({ message: "Le portefeuille PIZ n’est plus associé à ce compte Veloce." });
+    return res.json({ userId: String(user._id), username: user.username });
+  } catch (error) {
+    if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") return res.status(401).json({ message: "La session PIZ liée est invalide ou expirée." });
+    console.error("Marketplace linked PIZ session resolve failed", error.message);
+    return res.status(500).json({ message: "Impossible de vérifier la session PIZ liée." });
+  }
+});
+
 router.post("/marketplace/link-code", auth, async (req, res) => {
   try {
     const allowedOrigin = String(process.env.MARKETPLACE_ORIGIN || "").trim().replace(/\/$/, "");
@@ -646,7 +667,19 @@ router.post("/internal/veloce/sync", async (req, res) => {
     const oldId = new mongoose.Types.ObjectId(legacyUserId);
     session = await mongoose.startSession();
     await session.withTransaction(async () => {
-      await WalletAccount.updateOne({ userId: targetId }, { $set: { username: String(username || "PIZ").trim().slice(0,30) || "PIZ" } }, { upsert: true, session });
+      const existingWallet = await WalletAccount.findOne({ userId: targetId }).session(session);
+      const existingVeloceLink = await WalletAccount.findOne({ veloceUserId: new mongoose.Types.ObjectId(veloceUserId) }).session(session);
+      if (existingWallet?.veloceUserId && String(existingWallet.veloceUserId) !== String(veloceUserId)) {
+        throw Object.assign(new Error("Ce compte PIZ est déjà relié à un autre compte Veloce."), { httpStatus: 409 });
+      }
+      if (existingVeloceLink && String(existingVeloceLink.userId) !== String(targetId)) {
+        throw Object.assign(new Error("Ce compte Veloce utilise déjà un autre compte PIZ."), { httpStatus: 409 });
+      }
+      await WalletAccount.updateOne(
+        { userId: targetId },
+        { $set: { username: String(username || "PIZ").trim().slice(0,30) || "PIZ", veloceUserId: new mongoose.Types.ObjectId(veloceUserId) }, $setOnInsert: { balanceVersion: 0 } },
+        { upsert: true, session }
+      );
       if (String(targetId) !== String(oldId)) {
         const migrationKey = `veloce-account:${veloceUserId}`;
         const migration = await LedgerEntry.findOne({ source: "veloce-id-migration", idempotencyKey: `${migrationKey}:new` }).session(session);
@@ -670,12 +703,133 @@ router.post("/internal/veloce/sync", async (req, res) => {
         const increase = roundPiz(Math.max(0, total - previousTotal));
         await LedgerEntry.updateOne({ _id: current._id }, { $inc: { amount: increase }, $set: { "metadata.totalGeneratedPiz": total, "metadata.syncedAt": new Date() } }, { session });
       }
+      const currentBalance = await balanceFor(targetId, session);
+      const [pending] = await LedgerEntry.aggregate([
+        { $match: { userId: targetId, kind: "withdrawal", status: "pending" } },
+        { $group: { _id: null, amount: { $sum: "$amount" } } }
+      ]).session(session);
+      const availableBalanceUnits = Math.max(0, Math.round((currentBalance - (pending?.amount || 0)) * 1000000));
+      await WalletAccount.updateOne(
+        { userId: targetId },
+        { $set: { veloceSyncCheckpointUnits: availableBalanceUnits }, $inc: { balanceVersion: 1 } },
+        { session }
+      );
     });
-    return res.json({ pizUserId: String(targetId), synchronizedPiz: total, balance: await balanceFor(targetId) });
+    const balance = await balanceFor(targetId);
+    const [pending] = await LedgerEntry.aggregate([
+      { $match: { userId: targetId, kind: "withdrawal", status: "pending" } },
+      { $group: { _id: null, amount: { $sum: "$amount" } } }
+    ]);
+    const availableBalance = roundPiz(Math.max(0, balance - (pending?.amount || 0)));
+    return res.json({ pizUserId: String(targetId), synchronizedPiz: total, balance, balanceUnits: Math.round(balance * 1000000), availableBalance, availableBalanceUnits: Math.round(availableBalance * 1000000) });
   } catch (error) {
     console.error("PIZ Veloce ID sync failed", error.message);
-    return res.status(500).json({ message: "Impossible de synchroniser les actifs Veloce dans PIZ." });
+    return res.status(error.httpStatus || 500).json({ message: error.message || "Impossible de synchroniser les actifs Veloce dans PIZ." });
   } finally { if (session) await session.endSession(); }
+});
+
+router.post("/internal/veloce/reconcile", async (req, res) => {
+  const expected = Buffer.from(process.env.PIZ_SERVICE_KEY || "");
+  const provided = Buffer.from(req.get("x-piz-service-key") || "");
+  if (!expected.length || expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) return res.sendStatus(401);
+
+  const { pizUserId, veloceUserId, username } = req.body || {};
+  const localBalanceUnits = Number(req.body?.localBalanceUnits);
+  if (!mongoose.isValidObjectId(pizUserId) || !mongoose.isValidObjectId(veloceUserId) ||
+      !Number.isSafeInteger(localBalanceUnits) || localBalanceUnits < 0 || localBalanceUnits > 100000000000000) {
+    return res.status(400).json({ message: "ID ou solde de synchronisation invalide." });
+  }
+
+  const userId = new mongoose.Types.ObjectId(pizUserId);
+  const veloceId = new mongoose.Types.ObjectId(veloceUserId);
+  let lockAcquired = false;
+  let session;
+  try {
+    const existingWallet = await WalletAccount.findOne({ userId }).select("veloceUserId").lean();
+    if (!existingWallet) return res.status(404).json({ message: "Le portefeuille PIZ n’existe pas encore." });
+    if (existingWallet.veloceUserId && String(existingWallet.veloceUserId) !== String(veloceId)) {
+      return res.status(409).json({ message: "Ce portefeuille PIZ est déjà associé à un autre compte Veloce." });
+    }
+    const otherWallet = await WalletAccount.findOne({ veloceUserId: veloceId, userId: { $ne: userId } }).select("userId").lean();
+    if (otherWallet) return res.status(409).json({ message: "Ce compte Veloce est déjà associé à un autre portefeuille PIZ." });
+
+    const locked = await WalletAccount.findOneAndUpdate(
+      { userId, $or: [{ transferLockUntil: null }, { transferLockUntil: { $exists: false } }, { transferLockUntil: { $lte: new Date() } }] },
+      { $set: { transferLockUntil: new Date(Date.now() + 2 * 60 * 1000), veloceUserId: veloceId } },
+      { new: true }
+    );
+    if (!locked) return res.status(409).json({ message: "Un mouvement PIZ est en cours. La synchronisation va réessayer automatiquement." });
+    lockAcquired = true;
+
+    session = await mongoose.startSession();
+    let synchronized;
+    await session.withTransaction(async () => {
+      const wallet = await WalletAccount.findOne({ userId }).session(session);
+      if (!wallet || (wallet.veloceUserId && String(wallet.veloceUserId) !== String(veloceId))) {
+        throw Object.assign(new Error("Le lien entre les deux comptes n’est plus valide."), { httpStatus: 409 });
+      }
+      let checkpointUnits = Number(wallet.veloceSyncCheckpointUnits);
+      if (!Number.isSafeInteger(checkpointUnits) || checkpointUnits < 0) checkpointUnits = localBalanceUnits;
+      const deltaUnits = localBalanceUnits - checkpointUnits;
+      const nextVersion = Number(wallet.veloceSyncVersion || 0) + (deltaUnits === 0 ? 0 : 1);
+
+      if (deltaUnits !== 0) {
+        const amount = roundPiz(Math.abs(deltaUnits) / 1000000);
+        if (deltaUnits < 0) {
+          const balance = await balanceFor(userId, session);
+          const [pending] = await LedgerEntry.aggregate([
+            { $match: { userId, kind: "withdrawal", status: "pending" } },
+            { $group: { _id: null, amount: { $sum: "$amount" } } }
+          ]).session(session);
+          if (balance - (pending?.amount || 0) < amount) {
+            throw Object.assign(new Error("Le solde PIZ a changé dans une autre application. Veloce bloque cette opération pour éviter un solde incorrect."), { httpStatus: 409 });
+          }
+        }
+        await LedgerEntry.create([{
+          userId,
+          kind: deltaUnits > 0 ? "reward" : "transfer_out",
+          amount,
+          source: "veloce-wallet-sync",
+          idempotencyKey: `${veloceId}:${nextVersion}`,
+          description: deltaUnits > 0 ? "Solde Veloce synchronisé dans PIZ" : "Dépenses Veloce synchronisées dans PIZ",
+          status: "posted",
+          metadata: { veloceUserId: String(veloceId), deltaUnits, syncVersion: nextVersion }
+        }], { session });
+      }
+
+      const balance = await balanceFor(userId, session);
+      const [pending] = await LedgerEntry.aggregate([
+        { $match: { userId, kind: "withdrawal", status: "pending" } },
+        { $group: { _id: null, amount: { $sum: "$amount" } } }
+      ]).session(session);
+      const availableBalance = roundPiz(Math.max(0, balance - (pending?.amount || 0)));
+      const availableBalanceUnits = Math.max(0, Math.round(availableBalance * 1000000));
+      await WalletAccount.updateOne(
+        { userId },
+        { $set: {
+          username: String(username || wallet.username || "PIZ").trim().slice(0, 30) || "PIZ",
+          veloceUserId: veloceId,
+          veloceSyncCheckpointUnits: availableBalanceUnits,
+          veloceSyncVersion: nextVersion
+        }, $inc: { balanceVersion: 1 } },
+        { session }
+      );
+      synchronized = { balance, availableBalance, availableBalanceUnits, deltaUnits };
+    });
+    const marketplaceToken = jwt.sign({
+      userId: String(userId),
+      scope: "piz-marketplace-link",
+      sessionSource: "veloce",
+      veloceUserId: String(veloceId)
+    }, process.env.JWT_SECRET, { expiresIn: "15m" });
+    return res.json({ pizUserId: String(userId), veloceUserId: String(veloceId), marketplaceToken, ...synchronized });
+  } catch (error) {
+    console.error("PIZ automatic Veloce sync failed:", error.message);
+    return res.status(error.httpStatus || 500).json({ message: error.httpStatus ? error.message : "Impossible de synchroniser le portefeuille PIZ." });
+  } finally {
+    if (session) await session.endSession();
+    if (lockAcquired) await WalletAccount.updateOne({ userId }, { $set: { transferLockUntil: null } }).catch((error) => console.error("PIZ sync lock release failed:", error.message));
+  }
 });
 
 router.post("/internal/veloce/link-account", async (req, res) => {

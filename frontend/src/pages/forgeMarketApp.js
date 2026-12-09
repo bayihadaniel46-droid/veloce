@@ -2,7 +2,7 @@ let marketRoot = null;
 let marketSurface = null;
 const $ = (selector, root = marketRoot || document) => root.querySelector(selector);
 const $$ = (selector, root = marketRoot || document) => [...root.querySelectorAll(selector)];
-const state = { user: null, config: null, listings: [], snippets: [], selected: null, category: "", query: "", authMode: "register", accountTab: "library", pendingPizCode: null, orderKeys: new Map(), page: "home", preferences: { theme: "emerald", compact: false, reduceMotion: false } };
+const state = { user: null, config: null, listings: [], snippets: [], selected: null, category: "", query: "", authMode: "register", accountTab: "library", pendingPizCode: null, pizSessionToken: "", pizLinkInProgress: false, orderKeys: new Map(), page: "home", preferences: { theme: "emerald", compact: false, reduceMotion: false } };
 const preferencesKey = "forgemarket.preferences.v1";
 const categoryNames = { "3d": "Templates 3D", code: "Scripts & code", assets: "Game assets", licenses: "Licences", projects: "Projets", audio: "Audio", other: "Autre" };
 const currency = (value) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 }).format(Number(value) || 0);
@@ -27,19 +27,50 @@ async function api(url, options = {}) {
   if (!response.ok) throw new Error(data.message || "Une erreur est survenue.");
   return data;
 }
-function setUser(user) {
+function setUser(user, syncPiz = true) {
   state.user = user || null;
   $("#loginTop").classList.toggle("hidden", Boolean(user));
   $("#accountTop").classList.toggle("hidden", !user);
   $("#sellTop").textContent = user ? "Vendre une création ↗" : "Vendre une création ↗";
   $("#settingsAccountState").textContent = user ? `${user.displayName} · ${user.email}` : "Connecte-toi pour gérer tes achats et annonces.";
+  const linkButton = $("#linkPizButton");
+  if (linkButton) {
+    linkButton.textContent = user?.pizLinked ? "Portefeuille PIZ synchronisé ✓" : "Relier PIZ automatiquement";
+    linkButton.disabled = Boolean(user?.pizLinked);
+  }
   if (user) {
     $("#avatarInitial").textContent = user.displayName.slice(0, 1).toUpperCase();
     $("#accountAvatar").textContent = user.displayName.slice(0, 1).toUpperCase();
     $("#accountName").textContent = user.displayName;
     $("#accountEmail").textContent = user.email;
   }
+  if (syncPiz && user && state.pizSessionToken) void syncPizLinkSession();
 }
+
+async function syncPizLinkSession() {
+  if (!state.user || !state.pizSessionToken || state.pizLinkInProgress) return;
+  state.pizLinkInProgress = true;
+  try {
+    const data = await api("/api/auth/piz/link-session", {
+      method: "POST",
+      body: JSON.stringify({ token: state.pizSessionToken })
+    });
+    setUser(data.user, false);
+    await loadAccountWallet();
+    toast("Marketplace utilise maintenant le portefeuille PIZ relié à Veloce.");
+  } catch (error) {
+    console.warn("Liaison automatique du portefeuille PIZ impossible :", error.message);
+    if (error.message?.includes("déjà relié") || error.message?.includes("déjà associé")) toast(error.message);
+  } finally {
+    state.pizLinkInProgress = false;
+  }
+}
+
+window.addEventListener("veloce-piz-session", (event) => {
+  const nextToken = String(event.detail?.token || "");
+  state.pizSessionToken = nextToken;
+  if (state.user && nextToken) void syncPizLinkSession();
+});
 
 function pageFromLocation(search = window.location.search) {
   return new URLSearchParams(search).get("marketplacePage") === "vitrine" ? "vitrine" : "home";
@@ -294,14 +325,13 @@ async function buyListing(item) {
 
 async function startPizLink() {
   if (!state.user) { openAuth("register"); return; }
+  if (!state.pizSessionToken) {
+    if (state.user.pizLinked) { toast("Ce compte Marketplace utilise déjà son portefeuille PIZ lié."); return; }
+    toast("Relie une seule fois ton compte PIZ dans l’onglet Portefeuille de Veloce; Marketplace le reprendra automatiquement.");
+    return;
+  }
   try {
-    const userId = window.prompt("Entre l’ID personnel affiché dans ton compte PIZ :");
-    if (!userId) return;
-    const password = window.prompt("Confirme le mot de passe de ce compte PIZ. Il est vérifié par PIZ et n’est pas enregistré dans ForgeMarket :");
-    if (!password) return;
-    const data = await api("/api/auth/piz/link-id", { method: "POST", body: JSON.stringify({ userId: userId.trim(), password }) });
-    setUser(data.user); await loadAccountWallet();
-    toast(`Portefeuille PIZ ${data.username} relié à ForgeMarket.`);
+    await syncPizLinkSession();
   } catch (error) { toast(error.message); }
 }
 async function completePizCallback(search = window.location.search) {
@@ -509,10 +539,11 @@ function bindEvents() {
   });
 }
 
-export async function initForgeMarket(root, { search = window.location.search } = {}) {
+export async function initForgeMarket(root, { search = window.location.search, pizSessionToken = "" } = {}) {
   marketRoot = root;
   marketSurface = root.querySelector(".forge-market-root");
   if (!marketSurface) throw new Error("L’espace Marketplace n’a pas été monté correctement.");
+  state.pizSessionToken = pizSessionToken;
   loadPreferences();
   navigatePage(pageFromLocation(search));
   bindEvents();

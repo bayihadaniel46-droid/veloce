@@ -7,7 +7,8 @@ const {
   getUserStats,
   recordActivityHeartbeat,
   getPublicUserProfile,
-  linkPizAccount
+  linkPizAccount,
+  getPizSession
 } = require("../controllers/userController");
 
 const authMiddleware =
@@ -65,6 +66,7 @@ router.post("/:userId/warn", authMiddleware, messagingSafety.warnUser);
 router.post("/heartbeat", authMiddleware, recordActivityHeartbeat);
 
 router.post("/piz-link", authMiddleware, linkPizAccount);
+router.get("/piz-session", authMiddleware, getPizSession);
 router.get(
   "/:userId",
   authMiddleware,
