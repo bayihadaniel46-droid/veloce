@@ -21,7 +21,9 @@ services:
       - key: TWELVE_DATA_API_KEY
         sync: false
       - key: PIZ_API_URL
-        value: https://veloce-test.onrender.com
+        value: https://piz-ledger.onrender.com
+      - key: PIZ_PUBLIC_URL
+        value: https://piz-ledger.onrender.com
       - key: PIZ_SERVICE_KEY
         sync: false
       - key: PIZ_LINK_SECRET

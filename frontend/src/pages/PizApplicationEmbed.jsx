@@ -56,12 +56,25 @@ function PizApplicationEmbed() {
     setFailed(false);
     setReloadKey((current) => current + 1);
   };
+  const createWalletUrl = (() => {
+    if (!appUrl) return "";
+    try {
+      const url = new URL(appUrl);
+      if (url.protocol !== "https:" || url.origin === window.location.origin) return "";
+      url.pathname = "/";
+      url.search = "?signup=1";
+      url.hash = "";
+      return url.toString();
+    } catch {
+      return "";
+    }
+  })();
 
   return <section className="piz-application-embed" aria-label="Application PIZ intégrée" aria-busy={!loaded}>
     {linkRequired ? <div className="piz-application-error" role="status">
       <strong>Relie d’abord ton portefeuille PIZ</strong>
-      <span>Tu n’as pas encore d’ID PIZ ? Crée ton compte PIZ ; son ID sera généré automatiquement. Ensuite, relie-le une seule fois dans Profil → Compte PIZ avec ton mot de passe PIZ.</span>
-      {appUrl && <a className="piz-create-wallet-link" href={`${appUrl}/?signup=1`} target="_blank" rel="noopener noreferrer">Créer mon compte PIZ</a>}
+      <span>{createWalletUrl ? "Tu n’as pas encore d’ID PIZ ? Crée ton compte PIZ ; son ID sera généré automatiquement. Ensuite, relie-le une seule fois dans Profil → Compte PIZ avec ton mot de passe PIZ." : "L’adresse de l’application PIZ n’est pas configurée correctement. Le lien de création est temporairement désactivé."}</span>
+      {createWalletUrl && <a className="piz-create-wallet-link" href={createWalletUrl} target="_blank" rel="noopener noreferrer">Créer mon compte PIZ</a>}
     </div> : null}
     {!linkRequired && !loaded && !failed && <div className="piz-application-loading" role="status">
       <span className="piz-application-spinner" aria-hidden="true" />
