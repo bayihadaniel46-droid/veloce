@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   getComments,
   createComment,
-  verifyPost
+  verifyPost,
+  recordPostView
 } from "../services/postService";
 
 import { playUiSound } from "../services/soundService";
@@ -28,6 +29,8 @@ function PostCard({
     useState("");
   const verificationTimerRef = useRef(null);
   const videoRefs = useRef({});
+  const viewRef = useRef(null);
+  const viewedPostRef = useRef("");
   const [playingVideo, setPlayingVideo] = useState(null);
   const [videoErrors, setVideoErrors] = useState({});
   const [lightbox, setLightbox] = useState(null);
@@ -38,6 +41,21 @@ function PostCard({
     token,
     user
   } = useAuth();
+
+  useEffect(() => {
+    const postId = String(post?._id || "");
+    const authorId = String(post?.author?._id || post?.author || "");
+    const viewerId = String(user?.id || user?._id || "");
+    const target = viewRef.current;
+    if (!token || !postId || !target || authorId === viewerId || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting) || viewedPostRef.current === postId) return;
+      viewedPostRef.current = postId;
+      void recordPostView({ postId, token }).catch(() => { viewedPostRef.current = ""; });
+    }, { threshold: 0.35 });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [post?._id, post?.author, token, user?.id, user?._id]);
 
 
   const [showComments, setShowComments] =
@@ -605,7 +623,7 @@ function PostCard({
 
   return (
     <>
-    <article className="post-card">
+    <article className="post-card" ref={viewRef}>
 
       {/* ==================================== */}
       {/* EN-TÊTE */}

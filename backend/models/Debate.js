@@ -11,7 +11,9 @@ const debateSchema = new mongoose.Schema({
   roomName: { type: String, required: true, unique: true, select: false },
   transcriptionEnabled: { type: Boolean, default: false },
   reactionCount: { type: Number, default: 0, min: 0 },
-  questionCount: { type: Number, default: 0, min: 0 }
+  questionCount: { type: Number, default: 0, min: 0 },
+  viewCount: { type: Number, default: 0, min: 0 },
+  recordingUrl: { type: String, trim: true, maxlength: 2048, default: "" }
 }, { timestamps: true, versionKey: false });
 
 debateSchema.index({ status: 1, startsAt: 1 });

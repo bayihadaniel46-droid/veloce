@@ -314,3 +314,15 @@
 .profile-edit-upload { border-color: #d3dfd7 !important; background: #edf5f0 !important; color: #365a49 !important; }
 .profile-edit-page-actions button { border-color: #dce4df !important; background: #fff !important; color: #43515e !important; }
 .profile-edit-page-actions button[type="submit"] { border-color: var(--piston-ink) !important; background: var(--piston-ink) !important; color: #fff !important; }
+
+/* Profils : présentation strictement monochrome, noire sur fond blanc. */
+.profile-page { --piston-ink: #111; --piston-text: #252525; --piston-muted: #707070; --piston-line: #e4e4e4; --piston-sage: #111; --piston-sage-soft: #f2f2f2; background: #fff !important; color: #171717 !important; }
+.profile-page .profile-cover { background: linear-gradient(120deg,#111,#343434 58%,#777) !important; }
+.profile-page .profile-avatar,.profile-page .profile-post-avatar { background: linear-gradient(145deg,#111,#555) !important; }
+.profile-page .profile-tabs button.active { color: #111 !important; }
+.profile-page .profile-tabs button.active::after { background: #111 !important; }
+.public-profile-page { background: #fff !important; color: #171717 !important; }
+.public-profile-page .profile-cover { background: linear-gradient(120deg,#111,#343434 58%,#777) !important; }
+.public-profile-page .profile-information h1,.public-profile-page .profile-stats strong,.public-profile-page .public-profile-posts h2 { color: #111 !important; }
+.public-profile-page .profile-handle,.public-profile-page .profile-bio,.public-profile-page .profile-stats span { color: #6f6f6f !important; }
+.profile-page .profile-posts,.profile-page .profile-empty-posts,.profile-page .profile-section > .profile-loading { display: none !important; }

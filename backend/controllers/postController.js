@@ -7,6 +7,7 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const Comment = require("../models/comment");
 const Follow = require("../models/Follow");
+const PostView = require("../models/PostView");
 
 const VERIFICATION_DISPLAY_MS = 60_000;
 const verificationCache = new Map();
@@ -1717,6 +1718,26 @@ const getUserPosts = async (req, res) => {
   }
 };
 
+const recordPostView = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Publication introuvable." });
+    const post = await Post.findById(req.params.id).select("author viewCount");
+    if (!post) return res.status(404).json({ message: "Publication introuvable." });
+    if (String(post.author) === String(req.user.userId)) return res.json({ viewCount: post.viewCount || 0 });
+    try {
+      await PostView.create({ post: post._id, user: req.user.userId });
+      post.viewCount = (post.viewCount || 0) + 1;
+      await post.save();
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+    }
+    return res.json({ viewCount: post.viewCount || 0 });
+  } catch (error) {
+    console.error("Comptage d’une vue de publication :", error);
+    return res.status(500).json({ message: "Impossible d’enregistrer cette vue." });
+  }
+};
+
 // ============================================
 // EXPORTS
 // ============================================
@@ -1731,5 +1752,6 @@ module.exports = {
   getComments,
   createComment,
   verifyPost,
-  getUserPosts
+  getUserPosts,
+  recordPostView
 };

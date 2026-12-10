@@ -110,6 +110,12 @@ const postSchema = new mongoose.Schema(
       default: 0
     },
 
+    viewCount: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+
     reposts: {
       type: Number,
       default: 0

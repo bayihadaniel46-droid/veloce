@@ -8,6 +8,8 @@ import {
   useAuth
 } from "../context/authContext";
 import { API_BASE_URL, API_ORIGIN } from "../config";
+import ProfileMediaTable from "../components/ProfileMediaTable";
+import HostedEmissions from "../components/HostedEmissions";
 import { deletePizReceipt, getPizTransactions } from "../services/userService";
 import "./PizWallet.css";
 import "../piz-link.css";
@@ -753,6 +755,9 @@ function Profile({ onOpenSettings, initialView = "profile", onBack }) {
           </span>
 
         </div>
+
+        <HostedEmissions userId={userId} token={token} isOwner />
+        <ProfileMediaTable posts={posts} username={user?.username || "membre"} followersCount={stats.followersCount || 0} isOwner token={token} />
 
 
         {loading ? (

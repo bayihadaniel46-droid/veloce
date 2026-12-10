@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/authContext";
-import PostCard from "../components/PostCard";
+import ProfileMediaTable from "../components/ProfileMediaTable";
+import HostedEmissions from "../components/HostedEmissions";
 import { API_BASE_URL } from "../config";
 import "./PublicProfileSafety.css";
 
@@ -135,11 +136,10 @@ function PublicProfile({ userId, onBack, onMessage }) {
         <div><strong>{posts.length}</strong><span>Publications</span></div>
         <div><strong>{profile.stats.followersCount}</strong><span>Abonnés</span></div>
         <div><strong>{profile.stats.followingCount}</strong><span>Abonnements</span></div>
+        <div><strong>{posts.reduce((sum, post) => sum + Number(post.viewCount || 0), 0).toLocaleString("fr-FR")}</strong><span>Vues des posts</span></div>
       </div>
-      <div className="public-profile-posts">
-        <h2>Publications de {person.username}</h2>
-        {posts.length ? posts.map((post) => <PostCard key={post._id} post={post} />) : <p className="empty-feed">Aucune publication pour le moment.</p>}
-      </div>
+      <HostedEmissions userId={userId} token={token} />
+      <ProfileMediaTable posts={posts} username={person.username} followersCount={profile.stats.followersCount} isFollowing={profile.isFollowing} onFollow={toggleFollow} onView={(postId, views) => setPosts((current) => current.map((post) => String(post._id) === String(postId) ? { ...post, viewCount: views } : post))} busy={busy} token={token} />
       {showReport && <div className="profile-report-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowReport(false); }}><form className="profile-report-dialog" onSubmit={submitReport} role="dialog" aria-modal="true" aria-labelledby="profile-report-title"><header><div><span>SÉCURITÉ VELOCE</span><h2 id="profile-report-title">Signaler ce compte</h2></div><button type="button" onClick={() => setShowReport(false)} aria-label="Fermer">×</button></header><label>Motif<select value={reportCategory} onChange={(event) => setReportCategory(event.target.value)}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d’identité</option><option value="inappropriate">Contenu inapproprié</option><option value="other">Autre</option></select></label><label>Détails facultatifs<textarea value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} maxLength={800} placeholder="Explique brièvement ce qui s’est passé…" /></label>{error && <p role="alert">{error}</p>}<footer><button type="button" onClick={() => setShowReport(false)}>Annuler</button><button type="submit" disabled={busy}>{busy ? "Envoi…" : "Envoyer le signalement"}</button></footer></form></div>}
     </section>
   );

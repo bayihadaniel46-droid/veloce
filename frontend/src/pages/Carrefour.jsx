@@ -105,7 +105,7 @@ function Carrefour({ onBack }) {
         await refreshDebates();
         return;
       }
-      setActiveDebate({ ...currentDebate, ...joined.debate, host: debate.host, allowTranscription: joined.attendee?.allowTranscription });
+      setActiveDebate({ ...currentDebate, ...joined.debate, host: debate.host, allowTranscription: joined.attendee?.allowTranscription, attendee: joined.attendee });
       await refreshDebates();
     } catch (requestError) { setError(requestError.message); }
     finally { setJoiningDebateId(""); }
@@ -265,7 +265,7 @@ function Carrefour({ onBack }) {
         })}
       </div>
     </section>
-    {activeDebate && <DebateRoom debate={activeDebate} attendee={{ sticker: debateSticker }} user={user} token={token} onClose={() => setActiveDebate(null)} onEnded={() => void endDebate(activeDebate.id)} />}
+    {activeDebate && <DebateRoom debate={activeDebate} attendee={activeDebate.attendee || { sticker: debateSticker }} user={user} token={token} onClose={() => setActiveDebate(null)} onEnded={() => void endDebate(activeDebate.id)} />}
   </section>;
 }
 

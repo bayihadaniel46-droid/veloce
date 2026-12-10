@@ -3,7 +3,12 @@ import {
   getDebate,
   saveDebateTranscript,
   sendDebateQuestion,
-  updateDebatePresence
+  updateDebatePresence,
+  answerDebateQuestion,
+  sendDebateComment,
+  requestDebateSpeaker,
+  decideDebateSpeaker,
+  toggleDebateReaction
 } from "../services/debateService";
 import "./DebateRoom.css";
 
@@ -34,10 +39,17 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
   const meetingNode = useRef(null);
   const apiRef = useRef(null);
   const localParticipantIdRef = useRef("");
-  const [roomData, setRoomData] = useState({ participants: [], questions: [], transcripts: [] });
+  const [roomData, setRoomData] = useState({ participants: [], questions: [], transcripts: [], comments: [], speakerRequests: [], attendee: null });
   const [speakerMap, setSpeakerMap] = useState({});
   const [dominantId, setDominantId] = useState("");
   const [questionText, setQuestionText] = useState("");
+  const [commentText, setCommentText] = useState("");
+  const [speakerMessage, setSpeakerMessage] = useState("");
+  const [showQuestionInbox, setShowQuestionInbox] = useState(false);
+  const [roomActionBusy, setRoomActionBusy] = useState(false);
+  const [onStage, setOnStage] = useState(false);
+  const [roomLiked, setRoomLiked] = useState(Boolean(debate.liked));
+  const [roomReactions, setRoomReactions] = useState(Number(debate.reactionCount || 0));
   const [loadingMeeting, setLoadingMeeting] = useState(true);
   const [error, setError] = useState("");
   const [transcriptOn, setTranscriptOn] = useState(false);
@@ -46,9 +58,14 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
   const refresh = useCallback(async () => {
     try {
       const result = await getDebate({ debateId: debate.id, token });
-      setRoomData({ participants: result.participants || [], questions: result.questions || [], transcripts: result.transcripts || [] });
+      setRoomData({ participants: result.participants || [], questions: result.questions || [], transcripts: result.transcripts || [], comments: result.comments || [], speakerRequests: result.speakerRequests || [], attendee: result.attendee || null });
+      setRoomLiked(Boolean(result.debate?.liked));
+      setRoomReactions(Number(result.debate?.reactionCount || 0));
     } catch (requestError) { setError(requestError.message); }
   }, [debate.id, token]);
+
+  const speakerStatus = roomData.attendee?.speakerStatus || attendee.speakerStatus || "none";
+  const canSpeak = Boolean(debate.isHost || speakerStatus === "approved");
 
   useEffect(() => {
     void refresh();
@@ -78,14 +95,16 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
           prejoinPageEnabled: false,
           disableDeepLinking: true,
           enableWelcomePage: false,
-          startWithAudioMuted: true,
-          startWithVideoMuted: true,
+          startWithAudioMuted: !debate.isHost,
+          startWithVideoMuted: debate.format === "audio" || !debate.isHost,
           startAudioOnly: debate.format === "audio",
           disableModeratorIndicator: true,
           subject: debate.theme,
-          toolbarButtons: debate.format === "audio"
-            ? ["microphone", "hangup", "chat", "raisehand", "tileview"]
-            : ["microphone", "camera", "hangup", "chat", "raisehand", "tileview", "fullscreen"]
+          toolbarButtons: canSpeak
+            ? debate.format === "audio"
+              ? ["microphone", "hangup", "chat", "raisehand", "tileview"]
+              : ["microphone", "camera", "hangup", "chat", "raisehand", "tileview", "fullscreen"]
+            : ["hangup", "chat", "raisehand", "tileview"]
         },
         interfaceConfigOverwrite: { TILE_VIEW_MAX_COLUMNS: 4 },
         onload: () => setLoadingMeeting(false)
@@ -127,7 +146,7 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
       if (api) api.dispose();
       apiRef.current = null;
     };
-  }, [attendee.sticker, debate.allowTranscription, debate.format, debate.id, debate.roomName, debate.theme, debate.transcriptionEnabled, token, user?.avatar, user?.username]);
+  }, [attendee.sticker, canSpeak, debate.allowTranscription, debate.format, debate.id, debate.isHost, debate.roomName, debate.theme, debate.transcriptionEnabled, token, user?.avatar, user?.username]);
 
   const toggleSubtitles = () => {
     if (!debate.transcriptionEnabled) {
@@ -150,6 +169,66 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
     } catch (requestError) { setError(requestError.message); }
   };
 
+  const submitComment = async (event) => {
+    event.preventDefault();
+    const content = commentText.trim();
+    if (!content || roomActionBusy) return;
+    setRoomActionBusy(true);
+    try {
+      const result = await sendDebateComment({ debateId: debate.id, content, token });
+      setRoomData((current) => ({ ...current, comments: [...current.comments, result.comment].slice(-80) }));
+      setCommentText("");
+      setError("");
+    } catch (requestError) { setError(requestError.message); }
+    finally { setRoomActionBusy(false); }
+  };
+
+  const submitSpeakerRequest = async (event) => {
+    event.preventDefault();
+    if (roomActionBusy || speakerMessage.trim().length < 5) return;
+    setRoomActionBusy(true);
+    try {
+      await requestDebateSpeaker({ debateId: debate.id, message: speakerMessage, token });
+      setRoomData((current) => ({ ...current, attendee: { ...(current.attendee || {}), speakerStatus: "pending", speakerMessage } }));
+      setSpeakerMessage("");
+      setError("");
+    } catch (requestError) { setError(requestError.message); }
+    finally { setRoomActionBusy(false); }
+  };
+
+  const handleSpeakerDecision = async (attendeeId, action) => {
+    if (roomActionBusy) return;
+    setRoomActionBusy(true);
+    try {
+      await decideDebateSpeaker({ debateId: debate.id, attendeeId, action, token });
+      await refresh();
+      setError("");
+    } catch (requestError) { setError(requestError.message); }
+    finally { setRoomActionBusy(false); }
+  };
+
+  const handleAnswerQuestion = async (questionId) => {
+    try {
+      const result = await answerDebateQuestion({ debateId: debate.id, questionId, token });
+      setRoomData((current) => ({ ...current, questions: current.questions.map((question) => question.id === questionId ? { ...question, answered: result.question.answered } : question) }));
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const handleRoomReaction = async () => {
+    try {
+      const result = await toggleDebateReaction({ debateId: debate.id, token });
+      setRoomLiked(Boolean(result.liked));
+      setRoomReactions(Number(result.reactionCount || 0));
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const enterStage = () => {
+    if (!canSpeak || !apiRef.current) return;
+    apiRef.current.executeCommand("toggleAudio");
+    if (debate.format === "video") apiRef.current.executeCommand("toggleVideo");
+    setOnStage(true);
+  };
+
   const closeRoom = () => {
     apiRef.current?.executeCommand("hangup");
     void updateDebatePresence({ debateId: debate.id, sticker: attendee.sticker, left: true, token });
@@ -169,7 +248,7 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
   return <div className="debate-room-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRoom(); }}>
     <section className="debate-room-dialog" role="dialog" aria-modal="true" aria-label={`Débat : ${debate.theme}`}>
       <header className="debate-room-header">
-        <div><span className="debate-live-pill"><i /> EN DIRECT</span><h2>{debate.theme}</h2><small>Animé par @{debate.host?.username || "membre Veloce"}</small></div>
+          <div><span className="debate-live-pill"><i /> EN DIRECT</span><h2>{debate.theme}</h2><small>Animé par @{debate.host?.username || "membre Veloce"} · {debate.viewCount || 0} vues</small></div>
         <button type="button" className="debate-room-close" onClick={closeRoom} aria-label="Fermer le débat">×</button>
       </header>
       <div className="debate-room-grid">
@@ -180,7 +259,8 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
             {error && !loadingMeeting && <div className="debate-meeting-error"><span>⚠</span><p>{error}</p><button type="button" onClick={() => window.open(`https://meet.jit.si/${encodeURIComponent(debate.roomName)}`, "_blank", "noopener,noreferrer")}>Ouvrir la salle séparément</button></div>}
           </div>
           <div className="debate-stage-toolbar">
-            <div><strong>Sur scène</strong><small>{roomData.participants.length} participant{roomData.participants.length > 1 ? "s" : ""} · parole repérée en direct</small></div>
+            <div><strong>Sur scène</strong><small>{roomData.participants.length} participant{roomData.participants.length > 1 ? "s" : ""} · vidéo en direct</small></div>
+            <button type="button" className={`debate-room-like${roomLiked ? " is-liked" : ""}`} onClick={() => void handleRoomReaction()} aria-pressed={roomLiked}>♥ {roomReactions}</button>
             {debate.transcriptionEnabled && <button type="button" className={transcriptOn ? "is-active" : ""} onClick={toggleSubtitles}>{transcriptOn ? "CC Sous-titres actifs" : "CC Afficher les sous-titres"}</button>}
           </div>
           {transcriptMessage && <p className="debate-transcript-hint" role="status">{transcriptMessage}</p>}
@@ -196,22 +276,33 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
             {roomData.participants.length > visibleParticipants.length && <span className="debate-avatar-overflow">+{roomData.participants.length - visibleParticipants.length}</span>}
             {!visibleParticipants.length && <span className="debate-avatar-empty">Les participants apparaîtront ici.</span>}
           </div>
-          <p className="debate-media-disclosure">Le direct audio/vidéo est fourni par Jitsi. Veloce n’enregistre pas la salle. Tu peux couper ton micro et ta caméra dans les commandes vidéo.</p>
+          <p className="debate-media-disclosure">Le direct vidéo s’affiche dans cette fenêtre. L’hôte peut ajouter un lien de replay après l’émission.</p>
         </main>
         <aside className="debate-audience-column">
           <section className="debate-audience-section">
-            <header><div><span>ÉCHANGE PUBLIC</span><h3>Questions à l’antenne</h3></div><span className="debate-count-chip">{roomData.questions.length}</span></header>
+            <header><div><span>ÉCHANGE PUBLIC</span><h3>Questions à l’antenne</h3></div>{debate.isHost ? <button type="button" className="debate-mailbox-button" onClick={() => setShowQuestionInbox((open) => !open)} aria-expanded={showQuestionInbox} aria-label="Ouvrir la boîte aux lettres des questions">✉ <b>{roomData.questions.filter((question) => !question.answered).length}</b></button> : <span className="debate-count-chip">{roomData.questions.length}</span>}</header>
+            {debate.isHost && showQuestionInbox && <div className="debate-host-inbox"><strong>Boîte aux lettres</strong><span>Les questions du public sont visibles uniquement dans l’espace de gestion de l’hôte.</span></div>}
             <div className="debate-question-list">
-              {roomData.questions.map((question) => <article className="debate-question-card" key={question.id}>
+              {debate.isHost && !showQuestionInbox ? <p className="debate-question-empty">Ouvre la boîte aux lettres pour consulter les questions reçues.</p> : roomData.questions.map((question) => <article className="debate-question-card" key={question.id}>
                 <div className="debate-question-author"><span>{question.avatar ? <img src={question.avatar} alt="" /> : question.author.slice(0, 1).toUpperCase()}</span><strong>@{question.author}</strong><time>{new Date(question.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time></div>
-                <p>{question.content}</p>{question.answered && <small>Question traitée</small>}
+                <p>{question.content}</p>{question.answered && <small>Question traitée</small>}{debate.isHost && <button type="button" className="debate-answer-button" onClick={() => void handleAnswerQuestion(question.id)}>{question.answered ? "Rouvrir" : "Marquer traitée"}</button>}
               </article>)}
-              {!roomData.questions.length && <p className="debate-question-empty">Pose ta première question aux intervenants.</p>}
+              {!roomData.questions.length && (!debate.isHost || showQuestionInbox) && <p className="debate-question-empty">Pose ta première question aux intervenants.</p>}
             </div>
             <form className="debate-question-form" onSubmit={submitQuestion}>
               <textarea value={questionText} onChange={(event) => setQuestionText(event.target.value)} maxLength={500} rows={2} placeholder="Écris ta question…" aria-label="Écrire une question" />
               <button type="submit" disabled={questionText.trim().length < 4}>Envoyer</button>
             </form>
+          </section>
+          {!debate.isHost && <section className="debate-speaker-request">
+            <header><div><span>PARTICIPATION</span><h3>{speakerStatus === "approved" ? "Tu peux intervenir" : speakerStatus === "pending" ? "Demande envoyée" : "Proposer une intervention"}</h3></div><span>{speakerStatus === "approved" ? "✓" : speakerStatus === "pending" ? "…" : "↗"}</span></header>
+            {speakerStatus === "pending" ? <p>Ta demande est en attente de validation par l’hôte.</p> : speakerStatus === "rejected" ? <p>L’hôte n’a pas retenu cette demande. Tu peux en envoyer une nouvelle.</p> : speakerStatus === "approved" ? <><p>L’hôte t’a autorisé à intervenir dans la réunion.</p><button type="button" className="debate-enter-stage" onClick={enterStage} disabled={onStage}>{onStage ? "Intervention en cours" : "Rejoindre la scène"}</button></> : <form className="debate-question-form" onSubmit={submitSpeakerRequest}><textarea value={speakerMessage} onChange={(event) => setSpeakerMessage(event.target.value)} maxLength={500} rows={2} placeholder="Présente brièvement ton idée…" aria-label="Proposer une intervention" /><button type="submit" disabled={roomActionBusy || speakerMessage.trim().length < 5}>Demander</button></form>}
+          </section>}
+          {debate.isHost && roomData.speakerRequests.length > 0 && <section className="debate-speaker-request"><header><div><span>DEMANDES VALIDÉES PAR L’HÔTE</span><h3>Inviter à la scène</h3></div><span>{roomData.speakerRequests.length}</span></header><div className="debate-speaker-list">{roomData.speakerRequests.map((request) => <article key={request.id}><strong>@{request.username}</strong><p>{request.speakerMessage}</p><div><button type="button" onClick={() => void handleSpeakerDecision(request.id, "approve")} disabled={roomActionBusy}>Accepter</button><button type="button" onClick={() => void handleSpeakerDecision(request.id, "reject")} disabled={roomActionBusy}>Refuser</button></div></article>)}</div></section>}
+          <section className="debate-comments-section">
+            <header><div><span>DISCUSSION</span><h3>Commentaires</h3></div><span>{roomData.comments.length}</span></header>
+            <div className="debate-comment-list">{roomData.comments.map((comment) => <article key={comment.id}><strong>@{comment.author}</strong><p>{comment.content}</p></article>)}{!roomData.comments.length && <p className="debate-question-empty">Lance la conversation autour de cette interview.</p>}</div>
+            <form className="debate-question-form" onSubmit={submitComment}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={1000} rows={2} placeholder="Commenter l’interview…" aria-label="Commenter l’interview" /><button type="submit" disabled={roomActionBusy || !commentText.trim()}>Envoyer</button></form>
           </section>
           {debate.transcriptionEnabled && <section className="debate-transcript-section">
             <header><div><span>FACULTATIF</span><h3>Texte du débat</h3></div><span>CC</span></header>
@@ -222,7 +313,7 @@ function DebateRoom({ debate, attendee, user, token, onClose, onEnded }) {
           </section>}
         </aside>
       </div>
-      <footer className="debate-room-footer"><span>Respecte les règles de la communauté. La salle n’est pas enregistrée.</span><div>{debate.isHost && <button type="button" className="debate-room-end" onClick={() => void handleEndDebate()}>Terminer le débat</button>}<button type="button" onClick={closeRoom}>Quitter la salle</button></div></footer>
+      <footer className="debate-room-footer"><span>Respecte les règles de la communauté. La vidéo est diffusée en direct par Jitsi.</span><div>{debate.isHost && <button type="button" className="debate-room-end" onClick={() => void handleEndDebate()}>Terminer le débat</button>}<button type="button" onClick={closeRoom}>Quitter la salle</button></div></footer>
     </section>
   </div>;
 }

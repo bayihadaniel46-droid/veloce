@@ -130,6 +130,16 @@ export const toggleLike = async ({
   return data;
 };
 
+export const recordPostView = async ({ postId, token }) => {
+  const response = await fetch(`${API_URL}/${encodeURIComponent(postId)}/view`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "Impossible d’enregistrer la vue.");
+  return data;
+};
+
 
 // ==========================================
 // RÉCUPÉRER LES COMMENTAIRES

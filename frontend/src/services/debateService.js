@@ -22,4 +22,10 @@ export const updateDebatePresence = ({ debateId, sticker, left = false, token })
 export const updateDebateStatus = ({ debateId, action, token }) => debateRequest(`/${encodeURIComponent(debateId)}/status`, token, { method: "POST", body: JSON.stringify({ action }) });
 export const toggleDebateReaction = ({ debateId, token }) => debateRequest(`/${encodeURIComponent(debateId)}/reaction`, token, { method: "POST" });
 export const sendDebateQuestion = ({ debateId, content, token }) => debateRequest(`/${encodeURIComponent(debateId)}/questions`, token, { method: "POST", body: JSON.stringify({ content }) });
+export const answerDebateQuestion = ({ debateId, questionId, token }) => debateRequest(`/${encodeURIComponent(debateId)}/questions/${encodeURIComponent(questionId)}/answer`, token, { method: "PATCH", body: JSON.stringify({}) });
+export const sendDebateComment = ({ debateId, content, token }) => debateRequest(`/${encodeURIComponent(debateId)}/comments`, token, { method: "POST", body: JSON.stringify({ content }) });
+export const requestDebateSpeaker = ({ debateId, message, token }) => debateRequest(`/${encodeURIComponent(debateId)}/speaker-request`, token, { method: "POST", body: JSON.stringify({ message }) });
+export const decideDebateSpeaker = ({ debateId, attendeeId, action, token }) => debateRequest(`/${encodeURIComponent(debateId)}/speaker-requests/${encodeURIComponent(attendeeId)}`, token, { method: "PATCH", body: JSON.stringify({ action }) });
+export const getHostedDebates = ({ userId, token }) => debateRequest(`/hosted/${encodeURIComponent(userId)}`, token);
+export const saveDebateRecording = ({ debateId, recordingUrl, token }) => debateRequest(`/${encodeURIComponent(debateId)}/recording`, token, { method: "PUT", body: JSON.stringify({ recordingUrl }) });
 export const saveDebateTranscript = ({ debateId, transcript, token }) => debateRequest(`/${encodeURIComponent(debateId)}/transcripts`, token, { method: "POST", body: JSON.stringify(transcript) });

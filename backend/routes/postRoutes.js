@@ -13,7 +13,8 @@ const {
   getComments,
   createComment,
   verifyPost,
-  getUserPosts
+  getUserPosts,
+  recordPostView
 } = require("../controllers/postController");
 
 const authMiddleware =
@@ -105,6 +106,8 @@ router.post(
   authMiddleware,
   likePost
 );
+
+router.post("/:id/view", authMiddleware, recordPostView);
 
 // ========================================
 // PUBLICATIONS D'UN UTILISATEUR
